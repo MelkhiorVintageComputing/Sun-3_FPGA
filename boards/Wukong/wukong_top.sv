@@ -28,7 +28,7 @@
 //   SUN3_ETH_WISH7990   the Wish7990 on the board's RTL8211EG, run as MII
 //   SUN3_WB_FIFO        the FIFO bridge (posted writes), its Wishbone side on
 //                       ui_clk
-//   SUN3_EXPBOARD       the Wukong-Sun expansion board on J12: keyboard and
+//   SUN3_EXPBOARD       the Wukong-Vintage expansion board on J12: keyboard and
 //                       mouse, ttyb, the diag LEDs (instead of PMOD J10), and
 //                       on a V1 the micro-SD for the disk
 //   BOARD_MEM_FAST      simulation only: no MIG, the Wishbone port and the
@@ -57,12 +57,11 @@ module wukong_top #(
     output wire [7:0]  extra_leds0,    // second LED header: todebug
 
 `ifdef SUN3_EXPBOARD
-    // The Wukong-Sun expansion board (syn/wukong_exp_v1.xdc, _v3.xdc).  The
+    // The Wukong-Vintage expansion board (syn/wukong_exp_v1.xdc, _v3.xdc).  The
     // keyboard and mouse lines are at the SCC's polarity: a 3/60 puts one
     // 74ALS04 between its SCC and each of them (schematic sheet 4, U404), and
-    // the board does the same with its SN74LV1T04 level shifters (Wukong-Sun
-    // 2c7de34; the first boards' SN74LV1T125 did not invert).  ttyb is the
-    // CH342K's UART0, at the SCC's polarity too.
+    // the board does the same with its SN74LV1T04 level shifters.  ttyb is
+    // the CH342K's UART0, at the SCC's polarity too.
     output wire        kbd_tx,
     input  wire        kbd_rx,
     output wire        mouse_tx,       // to the connector's pin 7

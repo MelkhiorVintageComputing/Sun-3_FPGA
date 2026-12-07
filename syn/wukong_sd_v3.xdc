@@ -4,7 +4,7 @@
 # Copied from the Sun-2 project.
 # The V1 board has no card slot at all -- its feature list runs camera, two
 # PMODs, a 40-pin header, switches, LEDs, HDMI, GTP and JTAG, and its schematic
-# has no Micro SD symbol -- so its disk needs the Wukong-Sun expansion board
+# has no Micro SD symbol -- so its disk needs the Wukong-Vintage expansion board
 # (EXP=1, syn/wukong_exp_sd_v1.xdc).
 #
 # SPI mode uses four of the six lines: CLK, CMD as MOSI, DAT0 as MISO and DAT3

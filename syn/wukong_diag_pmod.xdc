@@ -1,5 +1,5 @@
 # The Sun-3 diagnostic register on PMOD J10, for a Wukong without the
-# Wukong-Sun expansion board (EXP=0; with it, the board's own LEDs take the
+# Wukong-Vintage expansion board (EXP=0; with it, the board's own LEDs take the
 # register: syn/wukong_exp_v1.xdc, _v3.xdc).  Moved out of wukong_common.xdc,
 # which every build reads, for that reason.
 #

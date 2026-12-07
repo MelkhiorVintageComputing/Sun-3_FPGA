@@ -65,7 +65,7 @@ FB_CONSOLE ?= 0
 FPU     ?= 0
 FPU_WAIT ?= 0
 FPU_MODEL ?= 68881
-# The Wukong-Sun expansion board on J12 (boards/Wukong/Wukong-Sun): keyboard
+# The Wukong-Vintage expansion board on J12 (boards/Wukong/Wukong-Vintage): keyboard
 # and mouse, ttyb, the diag LEDs, and on a V1 the disk's micro-SD.
 EXP     ?= 0
 # Implementation effort (build.tcl): 0 as always, 1 aggressive physical
