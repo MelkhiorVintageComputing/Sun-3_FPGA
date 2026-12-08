@@ -624,12 +624,17 @@ of simulated time per minute at 20 MHz with the Suska core.
   it to `<outdir>/bootrom_selected_32bits.vh` and defines
   `SUN3_BOOTROM_SELECTED`. `-verilog_define` mangles a quoted string.
 
-### The Wukong-Sun expansion board (`EXP=1`, optional)
+### The Wukong-Vintage expansion board (`EXP=1`, optional)
 
-`boards/Wukong/Wukong-Sun` (KiCad, a submodule) plugs into the 40-pin header
-J12: a Mini-DIN 8 for a Sun keyboard and mouse (SN74LV1T04 inverting level
-shifters), a CH342K dual USB serial port (UART0 is ttyb, UART1 unused), eight
-LEDs, a micro-SD slot and a 54 MHz oscillator. Matched here: board 7f17ec7.
+`boards/Wukong/Wukong-Vintage` (KiCad, a submodule; its files are named
+`Wukon-Vintage.*`, without the g) plugs into the 40-pin header J12. For a Sun:
+a Mini-DIN 8 for keyboard and mouse (SN74LV1T04 inverting level shifters), a
+CH342K dual USB serial port (UART0 is ttyb, UART1 unused), eight LEDs, a
+micro-SD slot and a 54 MHz oscillator. For a Macintosh, unused here: ADB (J4)
+and an RS-422 serial port (J6). Matched here: board 3d42ac0. It replaced
+Wukong-Sun and is **not pin-compatible** with it: keyboard and mouse moved to
+J12.3-6, and their old pins (J12.9-13) now carry the Mac serial port, where
+U8 and IC1 drive J12.9, 11 and 12. A bitstream for the wrong board fights them.
 - `EXP=1` (`SUN3_EXPBOARD`): keyboard/mouse (the second SCC's channels A
   and B, `mouse_tx` included), ttyb (the console SCC's channel B), the diag
   register on the board's LEDs instead of PMOD J10
@@ -643,22 +648,17 @@ LEDs, a micro-SD slot and a 54 MHz oscillator. Matched here: board 7f17ec7.
   name V1 balls. The clock (J12.15) lands on a P-side SRCC on both (V1 Y22
   IO_L11P_T1_SRCC_13, V3 W21 IO_L14P_T2_SRCC_13); nothing uses it yet.
 - Polarity: a 3/60 has a 74ALS04 between the keyboard SCC and each of the
-  four connector lines (schematic sheet 4, U404). The board's SN74LV1T04
-  invert as those do (since 2c7de34; the first revision's SN74LV1T125 did
-  not, and `wukong_top` inverted then), so the SCC lines go straight to the
-  pins. The CH342K's net names are its own: `SERIAL0_RXD` (J12.25) is the
-  FPGA's `ttyb_tx`, `SERIAL0_TXD` (J12.23) its `ttyb_rx` -- swapped from
-  the CH340N revision. UART1 is on J12.19 (TXD1, an FPGA input) and J12.21
-  (RXD1, an output); nothing uses it, its balls are noted in the XDCs. The
-  CH342K runs on the Wukong's 3.3 V alone (VDD5 = V3 = VIO), the
-  datasheet's self-powered scheme. The LEDs are active high, as `leds`
-  (the inverse of the register) is.
-- Pull-ups (board cfed966): 4.7k to 3.3 V on the slot's CMD and DAT0-DAT3
-  (R12-R16), as on the V3's own slot, and 4.7k to 5 V on the Mini-DIN's
-  receive lines (R2, R11), as a 3/60 has: an unplugged keyboard or mouse
-  reads as a continuous break, as on the real machine. No card detect.
-  The mouse-transmit inverter U4 is populated again: `mouse_tx` drives the
-  Mini-DIN's pin 7, as a 3/60's TXD1 drives its connector's pin 7.
+  four connector lines (schematic sheet 4, U404), and the board's SN74LV1T04
+  do the same, so the SCC lines go straight to the pins. The LEDs are active
+  high, as `leds` (the inverse of the register) is.
+- The CH342K's net names are its own: `SERIAL0_RXD` (J12.25) is the FPGA's
+  `ttyb_tx`, `SERIAL0_TXD` (J12.23) its `ttyb_rx`. Its core runs on USB power
+  (VDD5 = VBUS, VIO = 3.3 V), so `ttyb_rx` has the FPGA's pull-up for when no
+  cable is plugged in. UART1 is on J12.19 (TXD1) and J12.21 (RXD1).
+- Pulls: 4.7k up to 3.3 V on the slot's CMD and DAT0-DAT3 (R12-R16), as on the
+  V3's own slot; 4.7k *down* on the Mini-DIN's receive lines (R2, R11), so an
+  unplugged keyboard or mouse reads idle. (A 3/60 pulls them up, which reads
+  as a continuous break.) No card detect.
 
 ### On the bench
 

@@ -41,8 +41,8 @@
 //                        is the level-4 video interrupt (V_INT)
 //   SUN3_FB_CONSOLE      the EEPROM names the screen as the console (needs
 //                        SUN3_FB and a video output); otherwise serial A
-//   SUN3_EXPBOARD        Wukong only: the Wukong-Sun expansion board on the
-//                        40-pin header J12 (boards/Wukong/Wukong-Sun): keyboard
+//   SUN3_EXPBOARD        Wukong only: the Wukong-Vintage expansion board on the
+//                        40-pin header J12 (boards/Wukong/Wukong-Vintage): keyboard
 //                        and mouse, ttyb (a CH342K), the diag LEDs, and on a
 //                        V1 the disk's micro-SD slot (syn/wukong_exp_*.xdc)
 //   SUN3_MEM_MIB         installed main memory, in MiB

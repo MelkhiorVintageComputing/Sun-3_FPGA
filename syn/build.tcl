@@ -70,7 +70,7 @@ set defines [list \
     SUN3_BOOTROM_SELECTED ]
 if {$cpu eq "rd68021"} { lappend defines SUN3_CPU_RD68021 }
 if {$eth == 1}         { lappend defines SUN3_ETH_WISH7990 }
-# The Wukong-Sun expansion board on J12 (EXP=1): its XDC is per revision,
+# The Wukong-Vintage expansion board on J12 (EXP=1): its XDC is per revision,
 # the header's balls differing between a V1 (v1, v1s1) and a V3.
 set rev [string range $board 0 1]
 if {$exp == 1} { lappend defines SUN3_EXPBOARD }
