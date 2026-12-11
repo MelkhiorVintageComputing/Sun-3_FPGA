@@ -13,6 +13,8 @@
 // Address map on the Wishbone side (word addresses):
 //   MATCH_MEM  physical address as is -- RAM is based at 0
 //   MATCH_FB   the top 2 MiB of a 256 MiB memory, 0x0FE00000 (bytes)
+//   MATCH_CG   the cg4's planes (physical 0xFF400000-0xFF8FFFFF): DDR3 byte
+//              0x0F000000 + PA[23:0], below the bw2's window (0 without SUN3_CG4)
 //
 // Data is passed through unswapped: the Wishbone side is big-endian, like the
 // 68020, with sel[3] the byte at the lowest address.
@@ -32,6 +34,7 @@ module sun3_wishbone_bridge (input 	       RESET_n,
 			     // match : response
 			     input 	       MATCH_MEM,
 			     input 	       MATCH_FB,
+			     input 	       MATCH_CG,
 			     output 	       W_ACK,
 
 			     // wishbone
@@ -46,7 +49,7 @@ module sun3_wishbone_bridge (input 	       RESET_n,
 );
 
    reg 					   done;
-   wire 				   match = MATCH_MEM | MATCH_FB;
+   wire 				   match = MATCH_MEM | MATCH_FB | MATCH_CG;
 
    // One Wishbone cycle per CPU cycle: the request drops the clock after the
    // ack and stays down until the CPU ends its cycle (the MATCH_* go away
@@ -55,7 +58,8 @@ module sun3_wishbone_bridge (input 	       RESET_n,
    // second time.
    assign wb_cyc_o = match & ~done;
    assign wb_stb_o = match & ~done;
-   assign wb_adr_o = MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
+   assign wb_adr_o = MATCH_CG ? {8'h0F, P_ADR_IN[23:2]} :
+                     MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
    assign wb_dat_o = P_DATA_IN;
    assign wb_sel_o = P_RW_n ? 4'hF : {EN_UUBYTE, EN_ULBYTE, EN_LUBYTE, EN_LLBYTE};
    assign wb_we_o  = ~P_RW_n;

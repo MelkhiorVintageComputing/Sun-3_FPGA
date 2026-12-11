@@ -327,6 +327,13 @@ module wukong_top #(
    wire        fb_video_en;    // EN.VIDEO, for the scan-out
    wire        v_int;          // the video interrupt (pixel clock; sun3_fpga syncs it)
    wire        en_boot;
+`ifdef SUN3_CG4
+   // The cg4's state for its scan-out (sun3_cg4_regs.sv, in cpu_clk), and
+   // its colour map's read port (in the pixel clock).
+   wire        cg4_retrace, cg4_video_on, cg4_cm_clk;
+   wire [7:0]  cg4_read_mask, cg4_command, cg4_cm_raddr;
+   wire [23:0] cg4_ovl0, cg4_ovl1, cg4_ovl2, cg4_ovl3, cg4_cm_rdata;
+`endif
 
    assign diag_leds0  = leds;
    assign extra_leds0 = todebug;
@@ -415,6 +422,19 @@ module wukong_top #(
        .blk_buf_wdata (blk_rsp.buf_wdata),
 `endif
        .V_INT       (v_int),         // vertical blanking, with SUN3_VIDEO
+`ifdef SUN3_CG4
+       .cg4_retrace   (cg4_retrace),
+       .cg4_video_on  (cg4_video_on),
+       .cg4_read_mask (cg4_read_mask),
+       .cg4_command   (cg4_command),
+       .cg4_ovl0      (cg4_ovl0),
+       .cg4_ovl1      (cg4_ovl1),
+       .cg4_ovl2      (cg4_ovl2),
+       .cg4_ovl3      (cg4_ovl3),
+       .cg4_cm_clk    (cg4_cm_clk),
+       .cg4_cm_raddr  (cg4_cm_raddr),
+       .cg4_cm_rdata  (cg4_cm_rdata),
+`endif
        .leds        (leds),
        .en_boot     (en_boot),
        .diag_switch (diag_switch),
@@ -454,6 +474,11 @@ module wukong_top #(
    assign sys_reset_o = sys_reset;
    assign init_calib_complete = 1'b1;   // nothing to calibrate
    assign v_int = 1'b0;                 // no scan-out without the MIG path
+ `ifdef SUN3_CG4
+   assign cg4_retrace  = 1'b0;
+   assign cg4_cm_clk   = 1'b0;
+   assign cg4_cm_raddr = 8'h0;
+ `endif
  `ifdef SUN3_VIDEO
    assign tmds_p = 3'b000; assign tmds_n = 3'b111;
    assign tmds_clk_p = 1'b0; assign tmds_clk_n = 1'b1;
@@ -471,6 +496,7 @@ module wukong_top #(
    wire         app_rd_data_valid, app_rd_data_end;
 
    wire [27:0]  c0_addr, c1_addr;
+   wire [4:0]   c1_len;               // client 1's burst: 1 for the bw2, up to 18 for the cg4
    wire         c0_we, c0_req, c0_done, c1_req, c1_done;
    wire [127:0] c0_wdata, c0_rdata, c1_rdata;
    wire [15:0]  c0_wmask;
@@ -534,6 +560,22 @@ module wukong_top #(
    wire [2:0]  tmds;
    wire        tmds_clock;
 
+`ifdef SUN3_CG4
+   // A 3/60C: the monitor is the colour board's (cg4_scanout.sv), the bw2 is
+   // there but unseen.  Its planes are where the bridges put them (DDR3 byte
+   // 0x0F000000 + PA[23:0]); it reads them in bursts on client 1.
+   cg4_scanout #(.SCREEN_W(SCR_W), .SCREEN_H(SCR_H)) scanout (
+       .ui_clk (ui_clk), .ui_rst (ui_clk_sync_rst),
+       .c_addr (c1_addr), .c_len (c1_len), .c_req (c1_req), .c_done (c1_done),
+       .c_rdata (c1_rdata),
+       .clk_pixel (clk_pixel), .pix_rst (pix_rst),
+       .cx (cx), .cy (cy), .rgb (rgb), .retrace (cg4_retrace),
+       .video_on (cg4_video_on), .read_mask (cg4_read_mask), .command (cg4_command),
+       .ovl0 (cg4_ovl0), .ovl1 (cg4_ovl1), .ovl2 (cg4_ovl2), .ovl3 (cg4_ovl3),
+       .cm_raddr (cg4_cm_raddr), .cm_rdata (cg4_cm_rdata)
+   );
+   assign cg4_cm_clk = clk_pixel;
+`else
    fb_scanout #(.FB_APP_BASE(28'h7F00000),    // byte 0x0FE00000, the bridges' window
                 .SCREEN_W(SCR_W), .SCREEN_H(SCR_H)) scanout (
        .ui_clk (ui_clk), .ui_rst (ui_clk_sync_rst),
@@ -541,8 +583,11 @@ module wukong_top #(
        .clk_pixel (clk_pixel), .pix_rst (pix_rst),
        .cx (cx), .cy (cy), .video_en (fb_video_en), .rgb (rgb)
    );
+   assign c1_len = 5'd1;
+`endif
 
-   // The retrace interrupt: high through the vertical blanking.
+   // The retrace interrupt: high through the vertical blanking.  The on-board
+   // video's V.INTX- is its start (sun3_video_int.v), with or without the cg4.
    reg vblank = 1'b0;
    always @(posedge clk_pixel) vblank <= (cy >= SCR_H);
    assign v_int = vblank;
@@ -576,6 +621,7 @@ module wukong_top #(
 `else
    // No video output: the scan-out client never asks.
    assign c1_addr = 28'h0;
+   assign c1_len  = 5'd1;
    assign c1_req  = 1'b0;
    assign v_int   = 1'b0;
 `endif
@@ -587,7 +633,8 @@ module wukong_top #(
        .c0_addr (c0_addr), .c0_we (c0_we), .c0_wdata (c0_wdata), .c0_wmask (c0_wmask),
        .c0_req (c0_req), .c0_done (c0_done), .c0_rdata (c0_rdata),
 
-       .c1_addr (c1_addr), .c1_req (c1_req), .c1_done (c1_done), .c1_rdata (c1_rdata),
+       .c1_addr (c1_addr), .c1_len (c1_len), .c1_req (c1_req), .c1_done (c1_done),
+       .c1_rdata (c1_rdata),
 
        .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
        .app_wdf_data (app_wdf_data), .app_wdf_mask (app_wdf_mask),

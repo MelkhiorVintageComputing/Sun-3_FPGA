@@ -18,6 +18,8 @@
 //   +pc_sample_ms=<t>    the last program fetch every <t> ms, to pcsample.txt
 //   +fb_dump             write the bw2 window to fb.mem at the end (for
 //                        make -C sim screenshot); +fb_dump_ms=<t> also during
+//                        With SUN3_CG4 also cg4.mem: the cg4's planes and
+//                        its Bt458's state, for tools/cg4shot
 //   +stall_ms=<t>        end the run after this long with no bus cycle (default 100)
 //   +trace_from_ms=<t>   log every bus cycle from then on to trace.txt
 //   +trace_until_ms=<t>  ... and stop logging at <t>
@@ -124,6 +126,16 @@ module tb_sun3 #(
       .blk_buf_addr (blk_buf_addr), .blk_buf_wdata (blk_buf_wdata));
 `endif
 
+`ifdef SUN3_CG4
+   // The cg4's vertical retrace, as cg4_scanout makes it: 42 lines of 1066 at
+   // 60 Hz (0.66 ms of every 16.67 ms).
+   logic cg4_retrace = 1'b0;
+   initial forever begin
+      #(16.0e6); cg4_retrace = 1'b1;
+      #(0.66e6); cg4_retrace = 1'b0;
+   end
+`endif
+
    sun3_top dut (
       .CLK         (CLK),
       .clk4m9152   (clk4m9152),
@@ -166,6 +178,19 @@ module tb_sun3 #(
       .blk_buf_wdata (blk_buf_wdata),
 `endif
       .V_INT       (1'b0),
+`ifdef SUN3_CG4
+      .cg4_retrace   (cg4_retrace),
+      .cg4_video_on  (),
+      .cg4_read_mask (),
+      .cg4_command   (),
+      .cg4_ovl0      (),
+      .cg4_ovl1      (),
+      .cg4_ovl2      (),
+      .cg4_ovl3      (),
+      .cg4_cm_clk    (1'b0),
+      .cg4_cm_raddr  (8'h00),
+      .cg4_cm_rdata  (),
+`endif
       .leds        (leds),
       .en_boot     (en_boot),
       .diag_switch (diag_switch),
@@ -338,6 +363,33 @@ module tb_sun3 #(
          $display("[%0.3f ms] frame buffer written to %s", $realtime / 1.0e6, path);
       end
    endtask
+`ifdef SUN3_CG4
+   // The cg4 (where the bridges put its planes: byte 0x0F000000 + PA[23:0]):
+   // a header of the Bt458's state, then the enable plane, the overlay and
+   // the colour plane, as 32-bit words in DDR3 order.  tools/cg4shot renders
+   // it.
+   task automatic cg4_dump(input string path);
+      int fd;
+      begin
+         fd = $fopen(path, "w");
+         if (fd == 0) return;
+         $fdisplay(fd, "# video_on read_mask command ovl0 ovl1 ovl2 ovl3");
+         $fdisplay(fd, "%0d %02x %02x %06x %06x %06x %06x", dut.sun3.cg4.video_on,
+                   dut.sun3.cg4.read_mask, dut.sun3.cg4.command, dut.sun3.cg4.ovl0,
+                   dut.sun3.cg4.ovl1, dut.sun3.cg4.ovl2, dut.sun3.cg4.ovl3);
+         $fdisplay(fd, "# cmap");
+         for (int i = 0; i < 256; i++) $fdisplay(fd, "%06x", dut.sun3.cg4.cmap[i]);
+         $fdisplay(fd, "# enable");
+         for (int unsigned w = 0; w < 32768; w++)  $fdisplay(fd, "%08x", mem.fetch(32'h03D80000 + w));
+         $fdisplay(fd, "# overlay");
+         for (int unsigned w = 0; w < 32768; w++)  $fdisplay(fd, "%08x", mem.fetch(32'h03D00000 + w));
+         $fdisplay(fd, "# colour");
+         for (int unsigned w = 0; w < 262144; w++) $fdisplay(fd, "%08x", mem.fetch(32'h03E00000 + w));
+         $fclose(fd);
+         $display("[%0.3f ms] cg4 written to %s", $realtime / 1.0e6, path);
+      end
+   endtask
+`endif
    real fb_dump_ms = 0.0;
    int  fb_dump_idx = 0;
    initial begin
@@ -370,6 +422,11 @@ module tb_sun3 #(
       console_mon.report();
       mem.report();
       if ($test$plusargs("fb_dump") || fb_dump_ms > 0.0) fb_dump("fb.mem");
+`ifdef SUN3_CG4
+      if ($test$plusargs("fb_dump") || fb_dump_ms > 0.0) cg4_dump("cg4.mem");
+      $display("[cg4] video %0d, command %02x, read mask %02x; level-4 interrupts taken: see the P4 register",
+               dut.sun3.cg4.video_on, dut.sun3.cg4.command, dut.sun3.cg4.read_mask);
+`endif
 `ifdef SUN3_WB_CACHE
       $display("[cache] %0d lines: reads %0d hit, %0d miss (%0d lookups not usable), %0d uncached; writes %0d hit, %0d miss, %0d invalidated; %0d fills",
                1 << `SUN3_WB_CACHE_IDX, dut.sun3.wbridge.n_hit, dut.sun3.wbridge.n_miss,

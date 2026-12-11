@@ -89,6 +89,21 @@ module sun3_fpga(/* clock, reset */
 `endif
 		 /* video irq */
 		 input 		V_INT,
+`ifdef SUN3_CG4
+		 /* the cg4 P4 colour board (sun3_cg4_regs.sv): what its scan-out
+		    needs, and the vertical retrace it reports */
+		 input 		cg4_retrace,
+		 output 	cg4_video_on,
+		 output [7:0] 	cg4_read_mask,
+		 output [7:0] 	cg4_command,
+		 output [23:0] 	cg4_ovl0,
+		 output [23:0] 	cg4_ovl1,
+		 output [23:0] 	cg4_ovl2,
+		 output [23:0] 	cg4_ovl3,
+		 input 		cg4_cm_clk,
+		 input [7:0] 	cg4_cm_raddr,
+		 output [23:0] 	cg4_cm_rdata,
+`endif
 		 /* leds, debug */
 		 output [7:0] 	leds,
 		 output 	en_boot,
@@ -219,6 +234,11 @@ module sun3_fpga(/* clock, reset */
 `endif
    wire 			 MATCH_MEM;
    wire 			 MATCH_FB;
+   // The cg4 (SUN3_CG4): its Bt458 and P4 register (sun3_cg4_regs.sv), and
+   // its three planes, which are memory behind the bridge.
+   wire 			 MATCH_CG4DAC, MATCH_CG4P4, MATCH_CG4MEM;
+   wire [31:0] 			 cg4_out;
+   wire 			 cg4_ack, cg4_irq;
    
    wire [31:0] 			 ethernetdma_addr_out;
    wire [31:0] 			 ethernetdma_data_out;
@@ -303,6 +323,7 @@ module sun3_fpga(/* clock, reset */
 	if (~SUN3_AS_n & C_S14r) C_S16r <= 1'b1;
 	if (~SUN3_AS_n & C_S16r) C_S18r <= 1'b1;
 	if (~SUN3_AS_n & C_S18r & !MATCH_MEM & !MATCH_FB & !MATCH_COPRO // CHECKME: sun3, too soon?
+	    & !MATCH_CG4MEM & !MATCH_CG4DAC & !MATCH_CG4P4   // memory, and a Bt458 longword takes 9 clocks
 `ifdef SUN3_ETH_WISH7990
 	    & !MATCH_AMDLE
 `endif
@@ -630,7 +651,31 @@ module sun3_fpga(/* clock, reset */
    // without it (see SUN3_FB in sun3_config.vh).
    assign MATCH_FB       = 1'b0;
 `endif
-       
+
+   // The cg4, the P4 colour board (SUN3_CG4; CLAUDE.md, "The cg4"), from the
+   // Rev 1.9 PROM's display probe and SunOS's cgfour driver (ma_pmap2devices
+   // is PA[31:13]):
+   //   0xFF200000  the Bt458 (page 0x7F900)
+   //   0xFF300000  the P4 register (page 0x7F980)
+   //   0xFF400000  the overlay plane, 128 KiB
+   //   0xFF600000  the enable plane, 128 KiB
+   //   0xFF800000  the colour plane, 1 MiB
+   // Without the board these time out, which is how the PROM and SunOS find
+   // there is none.  (OBIO 0x0E0000, the 3/110's colour map that SunOS's probe
+   // tries first, is not decoded: it must time out too.)
+`ifdef SUN3_CG4
+   assign MATCH_CG4DAC = (EN_DEV) & (TYPE == 2'h0) & !DISACC & (ma_pmap2devices == 19'h7F900) & C_S6;
+   assign MATCH_CG4P4  = (EN_DEV) & (TYPE == 2'h0) & !DISACC & (ma_pmap2devices == 19'h7F980) & C_S6;
+   assign MATCH_CG4MEM = (EN_DEV) & (TYPE == 2'h0) & !DISACC & C_S6 &
+			 ((ma_pmap2devices[18:4] == 15'h7FA0) |      // overlay
+			  (ma_pmap2devices[18:4] == 15'h7FB0) |      // enable
+			  (ma_pmap2devices[18:7] == 12'hFF8));       // colour
+`else
+   assign MATCH_CG4DAC = 1'b0;
+   assign MATCH_CG4P4  = 1'b0;
+   assign MATCH_CG4MEM = 1'b0;
+`endif
+
    /* VME spaces, no default timing, FYI only */
    /* ... except VME32_32 we use for CSR and temporary SRAM */
    //assign MATCH_VME16_32 = (EN_DEV) & (TYPE == 2'h2) & !DISACC;
@@ -694,6 +739,7 @@ module sun3_fpga(/* clock, reset */
 				.EN_UUBYTE(EN_UUBYTE),
 				.MATCH_MEM(MATCH_MEM),
 				.MATCH_FB(MATCH_FB),
+				.MATCH_CG(MATCH_CG4MEM),
 				.W_ACK(w_ack),
 				
 				// wishbone
@@ -887,6 +933,8 @@ module sun3_fpga(/* clock, reset */
 		       MATCH_PROM      ? prom_out :
 		       MATCH_MEM       ? wishbone_out :
 		       MATCH_FB        ? wishbone_out :
+		       MATCH_CG4MEM    ? wishbone_out :
+		       (MATCH_CG4DAC | MATCH_CG4P4) ? cg4_out :
 		       MATCH_KBDMS     ? EXPAND_8BITS(kbdms_out) :
 		       MATCH_SERIAL    ? EXPAND_8BITS(serial_out) :
 		       MATCH_UARTBYP   ? EXPAND_8BITS(serial_out) :
@@ -923,7 +971,7 @@ module sun3_fpga(/* clock, reset */
 		     ( SUN3_RW_n & C_S4 & (MATCH_UARTBYP)) | // entering S4, FAST serial (4*1/4 clock)		  
 		     ( SUN3_RW_n & C_S6 & (MATCH_SERIAL)) | // entering S8, FAST serial (4*1/4 clock)
 		     ( SUN3_RW_n & C_S12 & (MATCH_KBDMS)) |  // entering S8, SLOW serial (1/4 clock)
-		     ( SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB)) | // wishbone
+		     ( SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_CG4MEM)) | // wishbone
 `ifdef SUN3_ETH_WISH7990
 		     ( SUN3_RW_n & ~ethernet_dsack_n_out[0] & (MATCH_AMDLE)) | // ethernet (PVC bridge)
 `endif
@@ -935,7 +983,8 @@ module sun3_fpga(/* clock, reset */
 		     (~SUN3_RW_n & C_S4 & (MATCH_UARTBYP)) | // entering S4, FAST serial (4*1/4 clock)		  
 		     (~SUN3_RW_n & C_S6 & (MATCH_SERIAL)) | // entering S8, FAST serial (4*1/4 clock)
 		     (~SUN3_RW_n & C_S12 & (MATCH_KBDMS)) | // entering S8, SLOW serial (1/4 clock)
-		     (~SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB)) | // wishbone
+		     (~SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_CG4MEM)) | // wishbone
+		     (cg4_ack & (MATCH_CG4DAC | MATCH_CG4P4)) | // the cg4's registers, reads and writes
 `ifdef SUN3_ETH_WISH7990
 		     (~SUN3_RW_n & ~ethernet_dsack_n_out[0] & (MATCH_AMDLE)) | // ethernet (PVC bridge)
 `endif
@@ -1013,13 +1062,48 @@ module sun3_fpga(/* clock, reset */
    assign S_IRQ = 1'b0;
 `endif
    
-   // The video interrupt (level 4, autovectored: Architecture Manual 5.3.4):
-   // the board's vertical sync, in the pixel clock, synchronised here.  The
+   // The video interrupt (level 4, autovectored: Architecture Manual 5.3.4).
+   // V_INT is the board's vertical blanking, in the pixel clock, synchronised
+   // here.  sun3_video_int.v makes V.INT- from it as the 3/60's PALs do: a
+   // pulse at the start of each blanking (the on-board video's V.INTX-) until
+   // a P4 board first interrupts, then the P4 board's interrupt alone.  The
    // interrupt logic latches it while EN_IRQ4 is set, until software clears
-   // that bit, so a level lasting a few lines is enough.
+   // that bit.
    `SUN3_ASYNC_REG reg [1:0] vint_s = 2'b00;
    always @(posedge CLK) vint_s <= {vint_s[0], V_INT};
-   wire V_INT_s = vint_s[1];
+   wire V_INT_s;
+   sun3_video_int vint (.CLK(CLK), .INIT(sys_reset), .VBLANK(vint_s[1]),
+			.V_INTY(cg4_irq), .V_INT(V_INT_s));
+
+`ifdef SUN3_CG4
+   // ---- the cg4's registers: the Bt458 and the P4 register ---------------
+   sun3_cg4_regs cg4 (.clk(CLK),
+		      .rst(sys_reset),
+		      .sel_dac(MATCH_CG4DAC),
+		      .sel_p4(MATCH_CG4P4),
+		      .rw_n(SUN3_RW_n),
+		      .adr(SUN3_ADR_IN[3:2]),
+		      .lanes({EN_UUBYTE, EN_ULBYTE, EN_LUBYTE, EN_LLBYTE}),
+		      .wdata(SUN3_DATA_IN),
+		      .rdata(cg4_out),
+		      .ack(cg4_ack),
+		      .irq(cg4_irq),
+		      .retrace(cg4_retrace),
+		      .video_on(cg4_video_on),
+		      .read_mask(cg4_read_mask),
+		      .command(cg4_command),
+		      .ovl0(cg4_ovl0),
+		      .ovl1(cg4_ovl1),
+		      .ovl2(cg4_ovl2),
+		      .ovl3(cg4_ovl3),
+		      .cm_clk(cg4_cm_clk),
+		      .cm_raddr(cg4_cm_raddr),
+		      .cm_rdata(cg4_cm_rdata));
+`else
+   assign cg4_out = 32'h0;
+   assign cg4_ack = 1'b0;
+   assign cg4_irq = 1'b0;
+`endif
 
    sun3_irq_priority irqenc (.CLK(CLK),
     			     .EN_IRQ7(EN_IRQ7),

@@ -18,6 +18,7 @@
 #   SUN3_MEM_FILL     never-written memory reads as this, hex (default 00000000)
 #   SUN3_CPU_HZ       CPU clock (default 20000000)
 #   SUN3_BAUD         console decode rate (default 9600)
+#   SUN3_CG4          0 (default) | 1: the cg4 colour board
 #   SUN3_DEFINES      extra `define's
 #   SUN3_VCD          1 to elaborate with signal visibility (for +vcd)
 #
@@ -86,6 +87,8 @@ if [ "$fpu" = 1 ]; then
 	[ "$fpumodel" = 68882 ] && tag="${tag}82"
 	[ "$fpuwait" != 0 ] && tag="${tag}w$fpuwait"
 fi
+cg4=${SUN3_CG4:-0}
+[ "$cg4" = 1 ] && tag="$tag-cg4"
 [ "$lat" != 0 ] && tag="$tag-lat$lat"
 [ "$fill" != 00000000 ] && tag="$tag-fill$fill"
 [ "$hz" != 20000000 ] && tag="$tag-cpu$((hz / 1000000))"
@@ -110,6 +113,7 @@ esac
 [ "$scsi" = 1 ] && defargs+=(-d SUN3_SCSI)
 [ "$wbfifo" = 1 ] && defargs+=(-d SUN3_WB_FIFO)
 [ "$wbcache" = 1 ] && defargs+=(-d SUN3_WB_CACHE -d "SUN3_WB_CACHE_IDX=$wbcacheidx")
+[ "$cg4" = 1 ] && defargs+=(-d SUN3_CG4)
 [ "$fpu" = 1 ] && defargs+=(-d SUN3_FPU -d "SUN3_FPU_WAIT=$fpuwait" -d "SUN3_FPU_MODEL=$fpumodel")
 for d in $SUN3_DEFINES; do
 	defargs+=(-d "$d")

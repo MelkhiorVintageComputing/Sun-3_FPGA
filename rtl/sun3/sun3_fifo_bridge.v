@@ -60,6 +60,7 @@ module sun3_fifo_bridge #(
    input             EN_UUBYTE,
    input             MATCH_MEM,
    input             MATCH_FB,
+   input             MATCH_CG,          // the cg4's planes: uncached, sun3_wishbone_bridge's map
    output            W_ACK,
 
    input             WB_CLK,
@@ -90,11 +91,12 @@ module sun3_fifo_bridge #(
    // =========================================================================
    // CLK side: the machine's bus
    // =========================================================================
-   wire MATCH_ANY = MATCH_MEM | MATCH_FB;
+   wire MATCH_ANY = MATCH_MEM | MATCH_FB | MATCH_CG;
 
    // The request's fields, formed as sun3_wishbone_bridge forms its Wishbone
    // outputs: the frame buffer at the top 2 MiB of the first 256 MiB of DDR3.
-   wire [29:0] q_adr = MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
+   wire [29:0] q_adr = MATCH_CG ? {8'h0F, P_ADR_IN[23:2]} :
+                       MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
    wire [31:0] q_dat = P_DATA_IN;
    wire  [3:0] q_sel = P_RW_n ? 4'hF : {EN_UUBYTE, EN_ULBYTE, EN_LUBYTE, EN_LLBYTE};
    wire        q_we  = ~P_RW_n;

@@ -40,7 +40,14 @@
 //                        SUN3_FB): EN.VIDEO enables it, its vertical blanking
 //                        is the level-4 video interrupt (V_INT)
 //   SUN3_FB_CONSOLE      the EEPROM names the screen as the console (needs
-//                        SUN3_FB and a video output); otherwise serial A
+//                        SUN3_FB and a video output); otherwise serial A.
+//                        With SUN3_CG4 the screen is the cg4's (console byte
+//                        0x20, the P4 board: the PROM uses its overlay plane)
+//   SUN3_CG4             a 3/60C: the P4 colour board, cg4 type B (501-1210),
+//                        always fitted (sun3_cg4_regs.sv; its planes in DDR3
+//                        behind the bridge), shown on the board's video output
+//                        in place of the bw2 (cg4_scanout.sv); needs
+//                        SUN3_VIDEO.  The bw2 is still there, unseen
 //   SUN3_EXPBOARD        Wukong only: the Wukong-Vintage expansion board on the
 //                        40-pin header J12 (boards/Wukong/Wukong-Vintage): keyboard
 //                        and mouse, ttyb (a CH342K), the diag LEDs, and on a

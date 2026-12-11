@@ -469,6 +469,7 @@ the RD68021, which is pinned at 1b57478 and built with `COPROCESSOR=1`:
 | `make -C sim board BOARD=deca CPU=rd68021` | `tb_deca` + `deca_top`, behavioural clocks and RAM, the JTAG UART modelled (`jtag.log` must equal `console.log`) |
 | `make -C sim decaddr3` / `decaconsole` | unit tests: the DDR3 adapter against BrianHG's command port, the console bridge against the JTAG UART |
 | `make -C sim asyncfifo` / `fifobridge` / `cachedbridge` / `decaddr3sync` | unit tests of `WB_FIFO=1`: the dual-clock FIFO, the FIFO bridge (posted writes, tags, lanes, against 83 and 7 MHz Wishbone clocks), its read cache against a shadow of memory, the DECA's crossing-free adapter |
+| `make -C sim cg4regs` / `cg4scanout` / `vint` | unit tests of the cg4 (`CG4=1`): its registers as the software drives them, its scan-out behind `mig_arb`, the level-4 interrupt as the PALs make it |
 | `make -C sim xsim CPU=rd68021 SCSI=1 XSIMARGS="-testplusarg blk_image=$PWD/build/disk/sunos411-sun3.img"` | with the on-board SCSI and a file as its disk (`tb/blk_file.sv`, first 32 MiB loaded). Always a copy in `build/disk/`, never the original image. Use `STOP_ON` other than `>` past the PROM: the disk label `<SUN300 ...>` has one |
 | `make -C syn bitstream BOARD=v3 CPU=rd68021 CPU_DIV= ETH=1 SCSI=1 [DISK_OFF_MIB=n]` | the Wukong V3 with SCSI, its disk in the micro-SD slot (`syn/wukong_sd_v3.xdc`; a V1 has no slot and is refused) |
 | `make -C syn bitstream BOARD=deca ETH=1 SCSI=1 VIDEO=1` | the DECA with the bw2 on its HDMI port (1280x1024@60) |
@@ -788,6 +789,79 @@ From the Sun-2 project's DECA port, which has the history of every choice.
   from the bus unit's falling-edge `early_q` into it (half a period)
   failed timing by 0.9-4.3 ns depending on placement. DECA with ETH+SCSI
   on RD68021 e9d1618: 38,773 LE (78%), 65% memory, WNS +0.668 ns.
+
+## The cg4 (`SUN3_CG4`)
+
+A 3/60C's colour board: the P4 card 501-1210, "cg4 type B". `CG4=1`
+(needs `VIDEO=1`; Wukong only for now) builds it always fitted and shows it
+on HDMI in place of the bw2, as a 3/60C's monitor plugs into the colour
+board. The bw2 is still there, unseen (SunOS attaches both).
+
+`Inputs/doc/VL16160.pdf` (a raster-op ALU) is a reference only: nothing on
+this board addresses one, and it is not modelled.
+
+| fact | source |
+|---|---|
+| OBMEM 0xFF200000 Bt458 (4 longword registers: address +0, colour map +4, control +8, overlay map +12); 0xFF300000 P4 register; 0xFF400000 overlay plane and 0xFF600000 enable plane (128 KiB each, 1 bit a pixel, the bw2's layout); 0xFF800000 colour plane (1 MiB, a byte a pixel, 1152 bytes a line) | Rev 1.9 PROM: the display probe (0x0FEF69F4, ID 0x41 jumps to 0x0FEF6C04) maps through 0x0FEF9C58 pages 0x7F900 (DAC), 0x7F980 (P4), 0x7FC00 (colour, 0x80 pages, cleared), 0x7FB00 (enable, 0x10 pages, filled with ones), 0x7FA00 (overlay, cleared; the console's frame buffer). SunOS 4.1.1 `cgfourprobe`'s type B table (0x7f900, 0x7fa00, 0x7fb00, 0x7fc00). NetBSD `cg4reg.h` offsets from the P4 register (colour map -1 MiB, overlay +1, enable +3, pixels +5) |
+| P4 register: bits 31:24 the type, 0x41 (`P4_ID_COLOR8P1` with size 1 = 1152x900); low byte 0x80 diag, 0x40 readback-clear, 0x20 video, 0x10 sync, 0x08 vertical retrace, 0x04 pending (write 1: clear), 0x02 interrupt enable, 0x01 first half / reset | NetBSD `p4reg.h`; the PROM compares the whole type byte and sets video with `orl #32`; SunOS `p4probe` reads, writes back `& ~1` with the ID inverted (`^ 0x7F000000`) and requires the ID unchanged |
+| The Bt458 is a byte port: each byte written or read is one register access, so the PROM's byte writes, SunOS's byte loads and NetBSD's packed longwords (4 components, D31:24 first) all work. Its C1:C0 are A3:A2 (00 address, 01 colour map, 10 control, 11 overlay map). Colour and overlay maps take red, green, blue, the entry written and the address advanced on blue; reading or writing the address restarts at red. Control registers 4-7: read mask, blink mask, command, test (D[3:0] only) | `Inputs/doc/BT458.pdf` 1.3 (table 1-3) and 2. PROM 0x0FEF6CF0: byte writes at +0 / +8 for registers 4-7 = ff 00 73 00 (table at 0x0FEFDF9E), then address 0 and twelve bytes at +12 (0x0FEFDFA2: yellow, white, cyan, black). SunOS `cgfourintr_b`: byte writes. NetBSD `cg4.c`: 0x04040404 to the address, packed longword loads and reads |
+| The mix: OL0 = enable & command[0], OL1 = overlay & enable & command[1]; OL != 0 shows overlay colour OL, else `cmap[colour & read mask]`, or overlay colour 0 if the command's RAM enable (bit 6) is clear. The PROM's console (enable all ones, overlay 0 = white = colour 1, 1 = black = colour 3) is the overlay plane | The Bt458's side from its datasheet: CR1/CR0 the OL1/OL0 display enables, CR6 the RAM enable (tables 1-4, 2-1), the read mask ANDed with the planes (2.2). The PROM and SunOS write command 0x73 or 0x43. Which plane drives which OL input is the P4 board's wiring: the PROM's colours fix OL0 = enable and OL1 = overlay where enable is set; OL1 also gated by enable (rather than cyan where only the overlay is set) is a claim, to check on the board. Blinking (CR2/CR3, the blink mask) is not modelled: both leave it off |
+| Level 4: V.INT- (U805, PAL 1590-01) is the on-board video's V.INTX- until a P4 board first interrupts (V.INTY-, P4 connector pin 54), then the P4 board's alone, until INIT-. V.INTX- (U1004, 1588-01) is one pixel clock at the start of the vertical blanking, not gated by EN.VIDEO | fuse maps decoded with `tools/pal_decode.py`: U805 `/SEEN- = (/SEEN- & INIT-) \| (/V.INTY- & INIT-)`, `/V.INT- = (/V.INTY- & /SEEN-) \| (SEEN- & /V.INTX-)`; U1004 `/V.INTX- := /V.VRES- & /V.HRES-`. Pins from the schematic: sheet 8A (U805), sheet 10 (U1004), sheet 12 (the P4 connector) |
+| SunOS loads the colour map in the retrace interrupt, and only when P4 pending is set; otherwise its poll disables the interrupt (`P4 &= ~2`) | `cgfourpoll`, `cgfourintr_b` in SunOS 4.1.1's `/vmunix` (read from a copy of the card's image with `tools/ufsread.py`, symbols by `tools/aoutsyms.py`) |
+| The EEPROM console byte 0x20 (a P4 board) puts the PROM's console on it | PROM 0x0FEF6654 / the display probe's switch on 0x12 and 0x20 |
+
+The model, as built:
+- `rtl/sun3/sun3_cg4_regs.sv`: the P4 register and the Bt458, on the CPU
+  clock. A bus cycle is played out one enabled lane at a time, D31:24
+  first, two clocks a byte. The colour map is two 256x24 RAMs written
+  together, one read by the CPU, one by the scan-out on the pixel clock.
+- `sun3_fpga.v`: `MATCH_CG4DAC`, `MATCH_CG4P4` and `MATCH_CG4MEM`
+  (OBMEM, from the page map), outside the bus timeout. The planes go
+  through the memory bridge (`MATCH_CG`, never cached) to DDR3 byte
+  `0x0F000000 + PA[23:0]` (0x0F400000-0x0F8FFFFF), below the bw2 window.
+  Without `SUN3_CG4` they time out, which is how the PROM and SunOS find
+  no board.
+- `rtl/sun3/sun3_video_int.v`: V.INT- as U805/U1004 make it, with or
+  without the cg4. Before, V_INT was a level through the vertical
+  blanking: what the latch in `sun3_irq_priority` sees is now a one-clock
+  pulse at its start.
+- `rtl/sun3/cg4_scanout.sv`: 90 beats a line (9 enable, 9 overlay, 72
+  colour) into ping-pong line buffers, then the mix. A line one beat at a
+  time would take longer than the line, so `mig_arb` client 1 now takes
+  bursts (`c1_len`, up to 18 here): the reads are issued back to back,
+  and MIG's user interface returns them in request order. `fb_scanout`
+  asks for one beat, as before.
+- The EEPROM's console byte is 0x20 with `CG4=1 FB_CONSOLE=1`.
+
+Tests: `make -C sim cg4regs` (the PROM's, SunOS's and NetBSD's access
+sequences, the interrupt), `cg4scanout` (every pixel of five frames
+behind the real `mig_arb`, against a stalling MIG model with CPU reads
+interleaved; each of seven mutations fails it: no enable gating, OL bits
+swapped, the Sun-2 bit order, read mask ignored, RAM enable ignored,
+colour bytes little-endian, one clock early) and `vint`. `make -C sim xsim CG4=1
+DEFINES=SUN3_FB_CONSOLE XSIMARGS="-testplusarg fb_dump"` writes
+`cg4.mem`, which `tools/cg4shot.py` renders.
+
+In simulation (RD68021, `fast`) the PROM's console is drawn on the cg4:
+white, black text, the logo, "Model Sun-3/60C/G", through "No keyboard
+found" to the `>` (command 0x73, video on). ttya stays silent, so such a
+run goes to its timeout rather than stopping on the prompt: 3,000 ms
+simulated, 67 minutes.
+
+V3, the reference configuration with `FB_CONSOLE=1 CG4=1` (`CPU_DIV=25`,
+40 MHz, `EFFORT=1`): WNS +0.084 ns, WHS +0.019 ns; 23,091 LUTs (+482 over the same build without it),
+94.5 BRAM tiles (+5), 13 DSPs.
+V1 with the Wukong-Vintage board, the same plus `EXP=1` (`BOARD=v1s1`):
+WNS +0.013 ns, WHS +0.015 ns at 40 MHz; 23,136 LUTs, 94.5 BRAM tiles,
+13 DSPs (without the cg4: +0.019 / +0.028 ns, 22,610 LUTs, 89.5 tiles).
+
+With `CG4=0` the PROM boot and `check`, beprobe (SSW 0111, 0141, 0125),
+rteprobe, nmiprobe, fpuprobe, `scanout`, `fifobridge` and `cachedbridge`
+pass as before.
+
+Not yet on the board: the PROM and SunOS on the cg4 (`cgfour0`), SunView
+colour, the level-4 interrupt rate, OL1's gating by the enable plane, and
+whether the CG4=0 V_INT pulse changes anything for SunOS.
 
 ## Boot PROM
 

@@ -32,6 +32,7 @@ compile_sun3() {
 		"$top/rtl/sun3/icm7170.v" \
 		"$top/rtl/sun3/eeprom.v" \
 		"$top/rtl/sun3/sun3_irq_priority.v" \
+		"$top/rtl/sun3/sun3_video_int.v" \
 		"$top/rtl/sun3/sun3_wishbone_bridge.v" \
 		"$top/rtl/sun3/sun3_async_fifo.v" \
 		"$top/rtl/sun3/sun3_fifo_bridge.v" \
@@ -49,6 +50,7 @@ compile_sun3() {
 			"$s/wish5380.sv" "$s/scsi_fabric.sv" "$s/scsi_targ.sv"
 			"$top/rtl/sun3/sun3_si.sv")
 	fi
+	[ "${cg4:-0}" = 1 ] && sun3_sv+=("$top/rtl/sun3/sun3_cg4_regs.sv")
 	sun3_sv+=("$top/build/inputs/z8530_scc/z8530_scc.sv")
 	if [ "$eth" = wish7990 ]; then
 		local w="$top/build/inputs/Wish7990/src"

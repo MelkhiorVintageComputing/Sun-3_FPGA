@@ -18,5 +18,9 @@ set_property -dict {PACKAGE_PIN G1 IOSTANDARD TMDS_33} [get_ports {tmds_n[2]}]
 # else.  fb_scanout's line buffer is written on MIG's ui_clk and read on the
 # pixel clock, and its two toggles cross the same way, through two-flop
 # synchronisers (the vertical blanking to V_INT too, synchronised in
-# sun3_fpga).
+# sun3_fpga).  With CG4=1, cg4_scanout's three line buffers cross the same
+# way; the cg4's state (video on, read mask, command, overlay colours) comes
+# from the CPU clock as quasi-static levels through two flops, its colour map
+# is a RAM written on the CPU clock and read on the pixel clock, and the
+# retrace goes back through two flops in sun3_cg4_regs.
 set_clock_groups -asynchronous -group [get_clocks {mmcm_pixel mmcm_x5}]

@@ -25,8 +25,8 @@
 //   * A line is installed only from the answer this bridge is waiting for --
 //     the tag check that already drops stale answers.  An abandoned read's
 //     late answer could arrive after a write to that very line.
-//   * The frame buffer window is not cached: MATCH_FB reads go to memory and
-//     its writes never touch the cache.
+//   * The frame buffer windows are not cached: MATCH_FB and MATCH_CG (the
+//     cg4's planes) reads go to memory and their writes never touch the cache.
 //
 // **A hit costs no memory wait.**  The cache RAMs are read every clock, so
 // what they show in the first clock of MATCH_MEM is the lookup made with the
@@ -76,6 +76,7 @@ module sun3_cached_fifo_bridge #(
    input             EN_UUBYTE,
    input             MATCH_MEM,
    input             MATCH_FB,
+   input             MATCH_CG,          // the cg4's planes: uncached, sun3_wishbone_bridge's map
    output            W_ACK,
 
    input             WB_CLK,
@@ -109,10 +110,11 @@ module sun3_cached_fifo_bridge #(
    // =========================================================================
    // CLK side: the machine's bus
    // =========================================================================
-   wire MATCH_ANY = MATCH_MEM | MATCH_FB;
-   wire CACHEABLE = MATCH_MEM & ~MATCH_FB;
+   wire MATCH_ANY = MATCH_MEM | MATCH_FB | MATCH_CG;
+   wire CACHEABLE = MATCH_MEM & ~MATCH_FB & ~MATCH_CG;
 
-   wire [29:0] q_adr = MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
+   wire [29:0] q_adr = MATCH_CG ? {8'h0F, P_ADR_IN[23:2]} :
+                       MATCH_FB ? {11'h07F, P_ADR_IN[20:2]} : P_ADR_IN[31:2];
    wire [31:0] q_dat = P_DATA_IN;
    wire  [3:0] q_sel = P_RW_n ? 4'hF : {EN_UUBYTE, EN_ULBYTE, EN_LUBYTE, EN_LLBYTE};
    wire        q_we  = ~P_RW_n;

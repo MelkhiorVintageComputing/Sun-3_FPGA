@@ -69,6 +69,20 @@ module sun3_top(/* clock, reset */
 `endif
 	   /* video irq */
 	   input wire 	     V_INT,
+`ifdef SUN3_CG4
+	   /* the cg4 colour board's state, for its scan-out (cg4_scanout.sv) */
+	   input wire 	     cg4_retrace,   // vertical retrace, the scan-out's clock
+	   output wire 	     cg4_video_on,
+	   output wire [7:0] cg4_read_mask,
+	   output wire [7:0] cg4_command,
+	   output wire [23:0] cg4_ovl0,
+	   output wire [23:0] cg4_ovl1,
+	   output wire [23:0] cg4_ovl2,
+	   output wire [23:0] cg4_ovl3,
+	   input wire 	     cg4_cm_clk,    // the colour map's read port, for the scan-out
+	   input wire [7:0]  cg4_cm_raddr,
+	   output wire [23:0] cg4_cm_rdata,
+`endif
 	   /* leds, debug */
 	   output wire [7:0] leds,
 	   output wire 	     en_boot,
@@ -214,6 +228,19 @@ module sun3_top(/* clock, reset */
 		  .blk_buf_wdata(blk_buf_wdata),
 `endif
 		  .V_INT(V_INT),
+`ifdef SUN3_CG4
+		  .cg4_retrace(cg4_retrace),
+		  .cg4_video_on(cg4_video_on),
+		  .cg4_read_mask(cg4_read_mask),
+		  .cg4_command(cg4_command),
+		  .cg4_ovl0(cg4_ovl0),
+		  .cg4_ovl1(cg4_ovl1),
+		  .cg4_ovl2(cg4_ovl2),
+		  .cg4_ovl3(cg4_ovl3),
+		  .cg4_cm_clk(cg4_cm_clk),
+		  .cg4_cm_raddr(cg4_cm_raddr),
+		  .cg4_cm_rdata(cg4_cm_rdata),
+`endif
 
 		  .leds(leds_n),
 		  .en_boot(en_boot),

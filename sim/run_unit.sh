@@ -17,6 +17,9 @@
 #   ./run_unit.sh cachedbridge sun3_cached_fifo_bridge (SUN3_WB_CACHE) against
 #                              a bus-level shadow of memory
 #   ./run_unit.sh decaddr3sync deca_wb_ddr3_sync, decaddr3's checks on CMD_CLK
+#   ./run_unit.sh cg4regs      sun3_cg4_regs: the cg4's P4 register and Bt458
+#   ./run_unit.sh cg4scanout   cg4_scanout behind mig_arb: every pixel, bursts
+#   ./run_unit.sh vint         sun3_video_int: V.INT- as U805/U1004 make it
 #
 # Copied, with its testbenches, from the Sun-2 project's sim/run_unit.sh.
 #
@@ -31,7 +34,7 @@ if [ -z "${LIBRARY_PATH:-}" ] && [ -e /usr/lib/x86_64-linux-gnu/crt1.o ]; then
 	export LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
 fi
 
-what=${1:?usage: run_unit.sh decaddr3|decaconsole|asyncfifo|fifobridge|cachedbridge|scanout|vtiming|adv7513|decaddr3sync}
+what=${1:?usage: run_unit.sh decaddr3|decaconsole|asyncfifo|fifobridge|cachedbridge|scanout|vtiming|adv7513|decaddr3sync|cg4regs|cg4scanout|vint}
 rundir="$top/build/sim/unit-$what"
 rm -rf "$rundir"; mkdir -p "$rundir"; cd "$rundir"
 
@@ -91,6 +94,28 @@ fifobridge)
 	step xvlog --sv "$top/tb/tb_fifo_bridge.sv"
 	step xelab -debug off --timescale 1ns/1ps work.tb_fifo_bridge -s fifobridge_sim
 	verdict fifobridge_sim
+	;;
+cg4regs)
+	# The cg4's P4 register and Bt458, driven as the PROM, SunOS and NetBSD do.
+	step xvlog --sv -i "$top/rtl/sun3" -d SUN3_SIM \
+		"$top/rtl/sun3/sun3_cg4_regs.sv" "$top/tb/tb_cg4_regs.sv"
+	step xelab -debug typical --timescale 1ns/1ps work.tb_cg4_regs -s cg4regs_sim
+	verdict cg4regs_sim
+	;;
+cg4scanout)
+	# cg4_scanout behind the real mig_arb (bursts), every pixel of four frames
+	# against a model of the planes and the Bt458's mix.
+	step xvlog --sv -i "$top/rtl/sun3" \
+		"$top/boards/Wukong/mig_arb.sv" "$top/rtl/sun3/cg4_scanout.sv" \
+		"$top/tb/tb_cg4_scanout.sv"
+	step xelab -debug off -O3 --timescale 1ns/1ps work.tb_cg4_scanout -s cg4scanout_sim
+	verdict cg4scanout_sim
+	;;
+vint)
+	# The video interrupt as the 3/60's PALs make it (U805, U1004).
+	step xvlog --sv "$top/rtl/sun3/sun3_video_int.v" "$top/tb/tb_video_int.sv"
+	step xelab -debug off --timescale 1ns/1ps work.tb_video_int -s vint_sim
+	verdict vint_sim
 	;;
 scanout)
 	# fb_scanout (the bw2 on HDMI) against a pattern: every pixel of a frame,
