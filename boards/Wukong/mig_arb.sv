@@ -35,6 +35,17 @@
 // Client 1 is read-only: the scan-out never writes, and saying so here is
 // cheaper than carrying write ports it would tie off.
 //
+// **Client 1 may ask for a burst** (c1_len beats at c1_addr, c1_addr + 8,
+// ...), which the arbiter issues back to back and answers with one c1_done
+// a beat.  The cg4's scan-out needs it: a line of its is 90 beats, and at a
+// MIG latency each that is longer than the line.  Back-to-back reads are safe
+// whatever ORDERING says: MIG's user interface returns read data in the order
+// the reads were requested (ui_rd_data.v: "Re orders read data returned from
+// the memory controller back to the request order"), and a burst is the only
+// thing in flight, its client's alone.  The CPU waits for a whole burst, so
+// the scan-outs keep theirs short.  fb_scanout asks for one beat at a time
+// (c1_len = 1), as before.
+//
 module mig_arb #(
     parameter int APP_ADDR_WIDTH = 28,
     parameter int APP_DATA_WIDTH = 128,
@@ -55,6 +66,7 @@ module mig_arb #(
 
     // ---- client 1: the scan-out, read only ------------------------------
     input  wire [APP_ADDR_WIDTH-1:0] c1_addr,
+    input  wire [4:0]                c1_len,     // beats, 1..31; held with c1_addr
     input  wire                      c1_req,
     output reg                       c1_done,
     output reg  [APP_DATA_WIDTH-1:0] c1_rdata,
@@ -78,11 +90,15 @@ module mig_arb #(
    localparam logic [2:0] CMD_WRITE = 3'b000;
    localparam logic [2:0] CMD_READ  = 3'b001;
 
-   typedef enum logic [1:0] { S_IDLE, S_WRITE, S_READ, S_READ_WAIT } state_t;
+   typedef enum logic [1:0] { S_IDLE, S_WRITE, S_READ } state_t;
    state_t state;
 
    reg       owner;        // which client the transaction in flight belongs to
    reg       last_owner;   // for the round robin
+
+   // A read is a burst of `len' beats (one for client 0): `issued' commands
+   // taken by MIG so far, `returned' beats back.
+   reg [4:0] len, issued, returned;
 
    // A write is two independent handshakes: MIG takes the command when app_rdy
    // is high and the data when app_wdf_rdy is, in either order, and either
@@ -127,6 +143,9 @@ module mig_arb #(
          c1_done      <= 1'b0;
          c0_rdata     <= '0;
          c1_rdata     <= '0;
+         len          <= 5'd1;
+         issued       <= 5'd0;
+         returned     <= 5'd0;
       end else begin
          c0_done <= 1'b0;
          c1_done <= 1'b0;
@@ -143,6 +162,9 @@ module mig_arb #(
                  owner      <= pick;
                  last_owner <= pick;
                  app_en     <= 1'b1;
+                 issued     <= 5'd0;
+                 returned   <= 5'd0;
+                 len        <= (pick == 1'b1 && c1_len != 5'd0) ? c1_len : 5'd1;
 
                  if (pick == 1'b0) begin
                     app_addr <= c0_addr;
@@ -177,13 +199,13 @@ module mig_arb #(
            end
 
            S_READ: begin
-              if (app_rdy) begin
-                 app_en <= 1'b0;
-                 state  <= S_READ_WAIT;
+              // Commands: one per app_rdy, each 8 units (one beat) on.
+              if (app_en && app_rdy) begin
+                 issued <= issued + 5'd1;
+                 if (issued + 5'd1 == len) app_en   <= 1'b0;
+                 else                      app_addr <= app_addr + APP_ADDR_WIDTH'(8);
               end
-           end
-
-           S_READ_WAIT: begin
+              // Data: in request order, one beat per valid.
               if (app_rd_data_valid) begin
                  if (owner == 1'b0) begin
                     c0_rdata <= app_rd_data;
@@ -192,7 +214,8 @@ module mig_arb #(
                     c1_rdata <= app_rd_data;
                     c1_done  <= 1'b1;
                  end
-                 state <= S_IDLE;
+                 returned <= returned + 5'd1;
+                 if (returned + 5'd1 == len) state <= S_IDLE;
               end
            end
 

@@ -67,7 +67,7 @@ module cached_scenario #(
       .P_ADR_IN(P_ADR_IN), .P_DATA_IN(P_DATA_IN), .P_DATA_OUT(P_DATA_OUT),
       .P_RW_n(P_RW_n),
       .EN_LLBYTE(EN[0]), .EN_LUBYTE(EN[1]), .EN_ULBYTE(EN[2]), .EN_UUBYTE(EN[3]),
-      .MATCH_MEM(MATCH_MEM), .MATCH_FB(MATCH_FB), .W_ACK(W_ACK),
+      .MATCH_MEM(MATCH_MEM), .MATCH_FB(MATCH_FB), .MATCH_CG(1'b0), .W_ACK(W_ACK),
       .WB_CLK(WB_CLK), .WB_RESET(WB_RESET),
       .wb_cyc_o(wb_cyc_o), .wb_stb_o(wb_stb_o), .wb_adr_o(wb_adr_o),
       .wb_dat_o(wb_dat_o), .wb_sel_o(wb_sel_o), .wb_we_o(wb_we_o),

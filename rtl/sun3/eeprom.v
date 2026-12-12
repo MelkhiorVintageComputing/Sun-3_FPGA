@@ -31,7 +31,11 @@ module eeprom(input CLK,
 	sram[11'h019] = 8'h73; // boot device (2 bytes)
 	sram[11'h01a] = 8'h64;
 `ifdef SUN3_FB_CONSOLE
+ `ifdef SUN3_CG4
+	sram[11'h01f] = 8'h20; // primary terminal (0x20: the P4 board, here the cg4's overlay)
+ `else
 	sram[11'h01f] = 8'h00; // primary terminal (0x00: frame buffer and keyboard)
+ `endif
 `else
 	sram[11'h01f] = 8'h10; // primary terminal (0x10: serial A)
 `endif
