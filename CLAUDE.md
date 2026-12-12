@@ -794,7 +794,7 @@ From the Sun-2 project's DECA port, which has the history of every choice.
 
 ## The cg4 (`SUN3_CG4`)
 
-A 3/60C's colour board: the P4 card 501-1210, "cg4 type B". `CG4=1`
+Done, merged from branch `cg4`. A 3/60C's colour board: the P4 card 501-1210, "cg4 type B". `CG4=1`
 (needs `VIDEO=1`; Wukong only for now) builds it always fitted and shows it
 on HDMI in place of the bw2, as a 3/60C's monitor plugs into the colour
 board. The bw2 is still there, unseen (SunOS attaches both).
@@ -864,9 +864,10 @@ pass as before.
 On the V1 with the Wukong-Vintage board (2026-12-12, reported by the user):
 the cg4 works as the console, in black and white as it should be (the
 console only uses the overlay plane), with the system booted from the
-micro-SD. Not yet on the board: colour (SunView), the level-4 interrupt
-rate, OL1's gating by the enable plane, and whether the CG4=0 V_INT pulse
-changes anything for SunOS.
+micro-SD. Colour works too: OpenWindows' `xsol` shows its green background
+and the suits in the right colours. Not checked on the board: SunView, the
+level-4 interrupt rate, OL1's gating by the enable plane, and whether the
+CG4=0 V_INT pulse changes anything for SunOS.
 
 ## Boot PROM
 
