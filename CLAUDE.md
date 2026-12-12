@@ -636,6 +636,8 @@ and an RS-422 serial port (J6). Matched here: board 3d42ac0. It replaced
 Wukong-Sun and is **not pin-compatible** with it: keyboard and mouse moved to
 J12.3-6, and their old pins (J12.9-13) now carry the Mac serial port, where
 U8 and IC1 drive J12.9, 11 and 12. A bitstream for the wrong board fights them.
+On a V1 its keyboard and mouse, ttyb and booting from its micro-SD slot all
+work (2026-12-12, reported by the user).
 - `EXP=1` (`SUN3_EXPBOARD`): keyboard/mouse (the second SCC's channels A
   and B, `mouse_tx` included), ttyb (the console SCC's channel B), the diag
   register on the board's LEDs instead of PMOD J10
@@ -859,9 +861,12 @@ With `CG4=0` the PROM boot and `check`, beprobe (SSW 0111, 0141, 0125),
 rteprobe, nmiprobe, fpuprobe, `scanout`, `fifobridge` and `cachedbridge`
 pass as before.
 
-Not yet on the board: the PROM and SunOS on the cg4 (`cgfour0`), SunView
-colour, the level-4 interrupt rate, OL1's gating by the enable plane, and
-whether the CG4=0 V_INT pulse changes anything for SunOS.
+On the V1 with the Wukong-Vintage board (2026-12-12, reported by the user):
+the cg4 works as the console, in black and white as it should be (the
+console only uses the overlay plane), with the system booted from the
+micro-SD. Not yet on the board: colour (SunView), the level-4 interrupt
+rate, OL1's gating by the enable plane, and whether the CG4=0 V_INT pulse
+changes anything for SunOS.
 
 ## Boot PROM
 
