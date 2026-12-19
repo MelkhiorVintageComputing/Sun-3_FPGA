@@ -694,6 +694,15 @@ then `l`/`v`, then `s 5`):
   `sccie.bin` leaves the console SCC as a halted SunOS does (interrupts
   and MIE on); with `+type2=k2` after `+type=g_4000` it checks that `k2`
   still reboots.
+  `splitprobe.bin`, the same way: a user `move.l` straddling two
+  write-protected pages, each fault made writable and RTEd as a
+  copy-on-write handler does; each frame must stack a user SR. RD68021
+  8727c9c fails it: the second fault, taken during the RTE's rerun, stacks
+  the RTE's own SR (0x2700, supervisor). That is what panics SunOS 4.1.1
+  under XGL's demos (`xgl_logo`, `test_sphere`: "panic: Bus error",
+  stacked SR 0x2000 with a user PC, a PROTERR at a page boundary).
+  Reported upstream (`RD68021-fault-during-RTE-rerun-stacks-supervisor-SR.md`,
+  not committed).
   `nmiprobe.bin`, the same way: 20 of the monitor's level-7 clock ticks
   taken out of `STOP #$2000`, counting handler entries and entries finding
   the clock status clear; `nmiprobe PASS` is 20 and 0.
