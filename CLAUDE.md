@@ -1008,6 +1008,11 @@ offset 0x70000000, VRAM at 0x70016000) and passes:
   FBIOPUTCMAP returns after the driver's retrace interrupt: `vmstat -i`
   counts cgsix0 0 -> 1.
 
+After gxtest, the console was untouched (black on white: colour 0 white, 1
+black, through `gx_scanout`'s palette). `openwin` starts OpenWindows 2 on
+its blue background, and `/usr/openwin/demo/xsol` shows its green
+background and red and black suits (reported by the user).
+
 Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
 letter inside a character constant (`'x'<<8`), which only a traditional
 preprocessor substitutes. Under ANSI gcc every frame-buffer ioctl comes out
