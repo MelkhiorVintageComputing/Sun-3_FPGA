@@ -37,3 +37,9 @@
 [submodule "boards/Wukong/Wukong-Vintage"]
 	path = boards/Wukong/Wukong-Vintage
 	url = git@github.com:MelkhiorVintageComputing/Wukong-Vintage.git
+[submodule "Inputs/doc/SunGX_Analysis"]
+	path = Inputs/doc/SunGX_Analysis
+	url = git@github.com:MelkhiorVintageComputing/SunGX_Analysis.git
+[submodule "Inputs/SunGXEngine"]
+	path = Inputs/SunGXEngine
+	url = git@github.com:MelkhiorVintageComputing/SunGXEngine.git
