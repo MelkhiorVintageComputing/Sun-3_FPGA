@@ -982,7 +982,7 @@ same plus `EXP=1` (`BOARD=v1s1`): WNS +0.513 ns, WHS +0.036 ns; 35,984
 LUTs, 91.5 BRAM tiles, 15 DSPs. Both meet 40 MHz.
 
 On the board (2026-12-19), the V1 with the Wukong-Vintage board, the build
-above loaded over JTAG (the flash keeps the cg4 build): PROM 3.0.1 boots
+above (loaded over JTAG, then written to the SPI flash): PROM 3.0.1 boots
 SunOS 4.1.1 from the card, which attaches
 `cgsix0 at obmem 0xff000000 pri 4`, then `bwtwo0 at obmem 0xff000000 pri 4`
 and `bwtwo1 at obmem 0xff400000`, both "resolution 1600 x 1280":
