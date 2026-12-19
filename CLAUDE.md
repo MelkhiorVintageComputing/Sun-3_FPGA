@@ -1016,6 +1016,9 @@ background and red and black suits (reported by the user). sundiag's
 running: polygons, lines, fills, BLITs, the TEC's view matrix, DRAWSTATUS
 and TEC exception checks) passes, its test patterns looking right on the
 screen (reported by the user). The disk's `/usr/demo/XGL` has sources only.
+Also fine on the board: the hardware cursor under OpenWindows, text
+scrolling in a cmdtool, and the telnet session stayed up through
+`cg6test`'s drawing. Not tried on a board: the V3 build.
 
 Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
 letter inside a character constant (`'x'<<8`), which only a traditional
