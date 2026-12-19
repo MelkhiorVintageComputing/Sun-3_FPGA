@@ -104,6 +104,11 @@ module sun3_fpga(/* clock, reset */
 		 input [7:0] 	cg4_cm_raddr,
 		 output [23:0] 	cg4_cm_rdata,
 `endif
+`ifdef SUN3_GX
+		 /* the GX (sun3_gx.sv, in the memory clock): its interrupt, a
+		    level, synchronised here */
+		 input 		gx_irq,
+`endif
 		 /* leds, debug */
 		 output [7:0] 	leds,
 		 output 	en_boot,
@@ -236,7 +241,7 @@ module sun3_fpga(/* clock, reset */
    wire 			 MATCH_FB;
    // The cg4 (SUN3_CG4): its Bt458 and P4 register (sun3_cg4_regs.sv), and
    // its three planes, which are memory behind the bridge.
-   wire 			 MATCH_CG4DAC, MATCH_CG4P4, MATCH_CG4MEM;
+   wire 			 MATCH_CG4DAC, MATCH_CG4P4, MATCH_P4MEM, MATCH_GXNUL;
    wire [31:0] 			 cg4_out;
    wire 			 cg4_ack, cg4_irq;
    
@@ -323,7 +328,7 @@ module sun3_fpga(/* clock, reset */
 	if (~SUN3_AS_n & C_S14r) C_S16r <= 1'b1;
 	if (~SUN3_AS_n & C_S16r) C_S18r <= 1'b1;
 	if (~SUN3_AS_n & C_S18r & !MATCH_MEM & !MATCH_FB & !MATCH_COPRO // CHECKME: sun3, too soon?
-	    & !MATCH_CG4MEM & !MATCH_CG4DAC & !MATCH_CG4P4   // memory, and a Bt458 longword takes 9 clocks
+	    & !MATCH_P4MEM & !MATCH_CG4DAC & !MATCH_CG4P4   // memory (a GX access may wait milliseconds), and a Bt458 longword takes 9 clocks
 `ifdef SUN3_ETH_WISH7990
 	    & !MATCH_AMDLE
 `endif
@@ -666,14 +671,34 @@ module sun3_fpga(/* clock, reset */
 `ifdef SUN3_CG4
    assign MATCH_CG4DAC = (EN_DEV) & (TYPE == 2'h0) & !DISACC & (ma_pmap2devices == 19'h7F900) & C_S6;
    assign MATCH_CG4P4  = (EN_DEV) & (TYPE == 2'h0) & !DISACC & (ma_pmap2devices == 19'h7F980) & C_S6;
-   assign MATCH_CG4MEM = (EN_DEV) & (TYPE == 2'h0) & !DISACC & C_S6 &
+   assign MATCH_P4MEM = (EN_DEV) & (TYPE == 2'h0) & !DISACC & C_S6 &
 			 ((ma_pmap2devices[18:4] == 15'h7FA0) |      // overlay
 			  (ma_pmap2devices[18:4] == 15'h7FB0) |      // enable
 			  (ma_pmap2devices[18:7] == 12'hFF8));       // colour
+   assign MATCH_GXNUL  = 1'b0;
+`elsif SUN3_GX
+   // The GX (SUN3_GX; CLAUDE.md, "The GX"), the P4 board at 0xFF000000.
+   // Its three ranges go through the memory bridge (MATCH_CG there) to
+   // sun3_gx.sv, which splits them off in the memory clock:
+   //   0xFF200000-0xFF3FFFFF  DAC, FHC (the P4 register at 0xFF300000), THC
+   //   0xFF700000-0xFF701FFF  FBC, TEC
+   //   0xFF800000-0xFF8FFFFF  VRAM, 1 MiB
+   // The rest of the card's 16 MiB answers at once and reads 0 (the card
+   // answers its whole window: porting-sun3fpga.md 4.1), the bw2's 256 KiB
+   // at its bottom excepted.  Unanswered offsets must not reach the bridge:
+   // there, card 0xE00000 would be the bw2's DDR3.
+   wire GX_WIN = (EN_DEV) & (TYPE == 2'h0) & !DISACC & (ma_pmap2devices[18:11] == 8'hFF) & C_S6;
+   assign MATCH_P4MEM  = GX_WIN & ((ma_pmap2devices[10:8] == 3'b001) |     // 0x200000-0x3FFFFF
+				   (ma_pmap2devices[10:0] == 11'h380) |    // 0x700000-0x701FFF
+				   (ma_pmap2devices[10:7] == 4'h8));       // 0x800000-0x8FFFFF
+   assign MATCH_GXNUL  = GX_WIN & !MATCH_P4MEM & (ma_pmap2devices[10:5] != 6'h00);
+   assign MATCH_CG4DAC = 1'b0;
+   assign MATCH_CG4P4  = 1'b0;
 `else
    assign MATCH_CG4DAC = 1'b0;
    assign MATCH_CG4P4  = 1'b0;
-   assign MATCH_CG4MEM = 1'b0;
+   assign MATCH_P4MEM  = 1'b0;
+   assign MATCH_GXNUL  = 1'b0;
 `endif
 
    /* VME spaces, no default timing, FYI only */
@@ -739,7 +764,7 @@ module sun3_fpga(/* clock, reset */
 				.EN_UUBYTE(EN_UUBYTE),
 				.MATCH_MEM(MATCH_MEM),
 				.MATCH_FB(MATCH_FB),
-				.MATCH_CG(MATCH_CG4MEM),
+				.MATCH_CG(MATCH_P4MEM),
 				.W_ACK(w_ack),
 				
 				// wishbone
@@ -933,8 +958,9 @@ module sun3_fpga(/* clock, reset */
 		       MATCH_PROM      ? prom_out :
 		       MATCH_MEM       ? wishbone_out :
 		       MATCH_FB        ? wishbone_out :
-		       MATCH_CG4MEM    ? wishbone_out :
+		       MATCH_P4MEM    ? wishbone_out :
 		       (MATCH_CG4DAC | MATCH_CG4P4) ? cg4_out :
+		       MATCH_GXNUL     ? 32'h0 :
 		       MATCH_KBDMS     ? EXPAND_8BITS(kbdms_out) :
 		       MATCH_SERIAL    ? EXPAND_8BITS(serial_out) :
 		       MATCH_UARTBYP   ? EXPAND_8BITS(serial_out) :
@@ -971,7 +997,7 @@ module sun3_fpga(/* clock, reset */
 		     ( SUN3_RW_n & C_S4 & (MATCH_UARTBYP)) | // entering S4, FAST serial (4*1/4 clock)		  
 		     ( SUN3_RW_n & C_S6 & (MATCH_SERIAL)) | // entering S8, FAST serial (4*1/4 clock)
 		     ( SUN3_RW_n & C_S12 & (MATCH_KBDMS)) |  // entering S8, SLOW serial (1/4 clock)
-		     ( SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_CG4MEM)) | // wishbone
+		     ( SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_P4MEM)) | // wishbone
 `ifdef SUN3_ETH_WISH7990
 		     ( SUN3_RW_n & ~ethernet_dsack_n_out[0] & (MATCH_AMDLE)) | // ethernet (PVC bridge)
 `endif
@@ -983,8 +1009,9 @@ module sun3_fpga(/* clock, reset */
 		     (~SUN3_RW_n & C_S4 & (MATCH_UARTBYP)) | // entering S4, FAST serial (4*1/4 clock)		  
 		     (~SUN3_RW_n & C_S6 & (MATCH_SERIAL)) | // entering S8, FAST serial (4*1/4 clock)
 		     (~SUN3_RW_n & C_S12 & (MATCH_KBDMS)) | // entering S8, SLOW serial (1/4 clock)
-		     (~SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_CG4MEM)) | // wishbone
+		     (~SUN3_RW_n & w_ack & (MATCH_MEM | MATCH_FB | MATCH_P4MEM)) | // wishbone
 		     (cg4_ack & (MATCH_CG4DAC | MATCH_CG4P4)) | // the cg4's registers, reads and writes
+		     (C_S6 & MATCH_GXNUL) | // the GX's unused offsets, reads and writes: at once
 `ifdef SUN3_ETH_WISH7990
 		     (~SUN3_RW_n & ~ethernet_dsack_n_out[0] & (MATCH_AMDLE)) | // ethernet (PVC bridge)
 `endif
@@ -1071,9 +1098,18 @@ module sun3_fpga(/* clock, reset */
    // that bit.
    `SUN3_ASYNC_REG reg [1:0] vint_s = 2'b00;
    always @(posedge CLK) vint_s <= {vint_s[0], V_INT};
+   // V.INTY-, the P4 board's interrupt: the cg4's, in this clock, or the
+   // GX's, from the memory clock.
+`ifdef SUN3_GX
+   `SUN3_ASYNC_REG reg [1:0] gxirq_s = 2'b00;
+   always @(posedge CLK) gxirq_s <= {gxirq_s[0], gx_irq};
+   wire p4_irq = gxirq_s[1];
+`else
+   wire p4_irq = cg4_irq;
+`endif
    wire V_INT_s;
    sun3_video_int vint (.CLK(CLK), .INIT(sys_reset), .VBLANK(vint_s[1]),
-			.V_INTY(cg4_irq), .V_INT(V_INT_s));
+			.V_INTY(p4_irq), .V_INT(V_INT_s));
 
 `ifdef SUN3_CG4
    // ---- the cg4's registers: the Bt458 and the P4 register ---------------

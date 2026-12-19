@@ -470,6 +470,8 @@ the RD68021, which is pinned at 1b57478 and built with `COPROCESSOR=1`:
 | `make -C sim decaddr3` / `decaconsole` | unit tests: the DDR3 adapter against BrianHG's command port, the console bridge against the JTAG UART |
 | `make -C sim asyncfifo` / `fifobridge` / `cachedbridge` / `decaddr3sync` | unit tests of `WB_FIFO=1`: the dual-clock FIFO, the FIFO bridge (posted writes, tags, lanes, against 83 and 7 MHz Wishbone clocks), its read cache against a shadow of memory, the DECA's crossing-free adapter |
 | `make -C sim cg4regs` / `cg4scanout` / `vint` | unit tests of the cg4 (`CG4=1`): its registers as the software drives them, its scan-out behind `mig_arb`, the level-4 interrupt as the PALs make it |
+| `make -C sim gxsplit` / `gxscanout` | unit tests of the GX (`GX=1`): `sun3_gx` with the engine (routing, the VRAM hold), its scan-out behind the three-client `mig_arb` |
+| `make -C syn bitstream ... VIDEO=1 GX=1 [GX_XFORM=0]` | the GX (cg6) on HDMI in place of the bw2; `ROM_VER` defaults to 3.0.1, the only PROM that puts its console on it (`FB_CONSOLE=1`) |
 | `make -C sim xsim CPU=rd68021 SCSI=1 XSIMARGS="-testplusarg blk_image=$PWD/build/disk/sunos411-sun3.img"` | with the on-board SCSI and a file as its disk (`tb/blk_file.sv`, first 32 MiB loaded). Always a copy in `build/disk/`, never the original image. Use `STOP_ON` other than `>` past the PROM: the disk label `<SUN300 ...>` has one |
 | `make -C syn bitstream BOARD=v3 CPU=rd68021 CPU_DIV= ETH=1 SCSI=1 [DISK_OFF_MIB=n]` | the Wukong V3 with SCSI, its disk in the micro-SD slot (`syn/wukong_sd_v3.xdc`; a V1 has no slot and is refused) |
 | `make -C syn bitstream BOARD=deca ETH=1 SCSI=1 VIDEO=1` | the DECA with the bw2 on its HDMI port (1280x1024@60) |
@@ -478,7 +480,7 @@ the RD68021, which is pinned at 1b57478 and built with `COPROCESSOR=1`:
 `sim/Makefile` knobs: `CPU=suska|rd68021`, `ROM=fast|noparity|pristine`,
 `ROM_VER=1.9|2.8.3|3.0.1` (`noparity`: 1.9 and 3.0.1; `fast`: 1.9 only), `MEM_MIB`,
 `ETH=none|wish7990`, `MEM_LATENCY`, `CPU_HZ`, `BAUD`, `TIMEOUT_MS`,
-`STOP_ON`, `DIAG`, `DEFINES`, `XSIMARGS`, `SCSI`, `WB_FIFO`, `WB_CACHE`, `WB_CACHE_IDX` (also for `board`); with the cache the run ends with a `[cache]` line (hits, misses, refused lookups, fills).
+`STOP_ON`, `DIAG`, `DEFINES`, `XSIMARGS`, `SCSI`, `WB_FIFO`, `WB_CACHE`, `WB_CACHE_IDX` (also for `board`), `CG4`, `GX`, `GX_XFORM`; with the cache the run ends with a `[cache]` line (hits, misses, refused lookups, fills).
 
 Bring-up aids in `tb_sun3`:
 - `DIAG=1` (`+diag`) turns the diag switch on. The PROM then prints each
@@ -868,6 +870,166 @@ micro-SD. Colour works too: OpenWindows' `xsol` shows its green background
 and the suits in the right colours. Not checked on the board: SunView, the
 level-4 interrupt rate, OL1's gating by the enable plane, and whether the
 CG4=0 V_INT pulse changes anything for SunOS.
+
+## The GX (`SUN3_GX`)
+
+Branch `gx`. The GX (cg6) accelerator, a late option for the 3/60 on the
+P4 slot. `GX=1` (needs `VIDEO=1` and `WB_FIFO=1`, not with `CG4=1`; Wukong
+only) builds it always fitted and shows it on HDMI in place of the bw2, as
+the cg4 does. The engine is `Inputs/SunGXEngine` (91820a5, CERN-OHL-S-2.0
+as this project): FBC, TEC, DAC, FHC and THC, a 128-bit Wishbone master to
+VRAM, no scan-out. Its `doc/porting-sun3fpga.md` is the integration guide;
+it predates the cg4 merge, so the plan departs from it where noted.
+
+| fact | source |
+|---|---|
+| PROM 1.9 cannot put its console on a GX: its P4 probe knows the IDs 1, 5 and 0x41 only | 1.9 disassembly, 0x0FEF6A20 |
+| PROM 3.0.1 reads the EEPROM's console byte (0x1F): 0x10/0x11 are serial; otherwise it probes that type, then 0x20 (P4), 0x12, then 0 (bw2), at 0x0FEF213E. Type 0x20 is the P4 probe (0x0FEF2458): the P4 register at monitor VA 0x0FE18000, accepting 0x41, 0x45 and `(ID & 0xF8) == 0x60`, the last going to the GX set-up at 0x0FEF6070. So console byte 0x20 selects the GX too | 3.0.1 disassembly |
+| SunOS 4.1.1 GENERIC has the driver: `/vmunix` carries `cgsix.o`'s symbols and `/dev/cgsix0` exists | the disk image's copy, `tools/ufsread.py`, `tools/aoutsyms.py` |
+| The engine passes its own regression in our configuration (`make test MEM_DW=128 VRAM_LOG2=20 HAS_TEC_XFORM=1`: 89 passed, the trace tests skipped without QEMU traces) | a copy in `build/`, `Inputs/` untouched |
+| xvlog rejects `gxe_fbc.sv`'s use of `tec_exc` before its declaration (VRFC 10-3380): `patches/SunGXEngine/0001` moves it | Verilator and Icarus accept it |
+
+The model, as built:
+- **The path.** `sun3_fpga.v` decodes the card window (OBMEM 0xFF000000,
+  16 MiB) minus the bw2's 256 KiB at its bottom: the bw2 stays, as on every
+  3/60. The GX's three ranges (card 0x200000-0x3FFFFF DAC/FHC/THC,
+  0x700000-0x701FFF FBC/TEC, 0x800000-0x8FFFFF VRAM) go through the memory
+  bridge as `MATCH_P4MEM` (the cg4's `MATCH_CG4MEM`, renamed), the
+  existing uncached map to Wishbone byte `0x0F000000 + PA[23:0]`, in order
+  with every other access. The card's other offsets are answered at once,
+  reading 0 (`MATCH_GXNUL`): card 0xE00000 would otherwise alias the bw2's
+  DDR3 window at 0x0FE00000.
+- **`rtl/sun3/sun3_gx.sv`**, in MIG's `ui_clk` between the bridge and
+  `wb_mig_sync`: it splits the registers off to `gxe_top`'s two slaves, and
+  copies a register read into all four words of the line (the bridge takes
+  word PA[3:2]). It holds a CPU access to VRAM while the engine's `busy_o`
+  is high, and for the clock after a register access is acknowledged (guide
+  4.4), so software that writes VRAM straight after FONT writes, as
+  OpenWindows does, sees the drawing done. The engine's master has its
+  bytes reversed within each 32-bit word, so its pixel x is the CPU's byte x
+  (guide 5.2). Engine parameters: `MEM_DW=128 VRAM_LOG2=20 HAS_SYS_REGS=1
+  HAS_POLY=1 DBUF=0 RTY_CLKS=0 FBID=0x60 FBC_REV=1 THC_REV=1 UNIT_CLKS=14`,
+  `HAS_TEC_XFORM` from `GX_XFORM` (default 1), VRAM at DDR3 byte 0x0F800000.
+- **`mig_arb`** has a client 2, the engine's master: reads and writes with
+  byte masks, one beat a request, round robin over the three clients.
+- **`rtl/sun3/gx_scanout.sv`** on client 1: the colour plane alone, 72
+  beats a line in bursts of 18, as `cg4_scanout`'s colour plane. The palette
+  (a block RAM), overlay colours and the two 32x32 cursor planes are kept
+  from the engine's `vid_*` events; the DAC control, CURSOR_XY and HCMISC
+  cross into the pixel clock as quasi-static words (taken when two samples
+  agree). The mix (guide 6.3): `OL = {B & CR[1], A & CR[0]}`; OL != 0 is
+  overlay colour OL, else `palette[P & read mask]`, or overlay colour 0
+  without the command's RAM enable; black while HCMISC.VIDEO is clear. The
+  cursor position is latched at the start of the vertical blank.
+- **Interrupt**: the engine's `irq_o`, a level in `ui_clk`, through two flops
+  into the CPU clock (`gxirq_s`), drives `sun3_video_int`'s V.INTY-, the P4
+  board's interrupt, as the cg4's does. `syn/wukong_gx.xdc` bounds that
+  crossing (`set_max_delay -datapath_only`, one CPU period): the CPU and MIG
+  clocks share a clock group, so unbounded it is timed as a synchronous
+  path between unrelated periods (-2.8 ns, and the post-route optimisation
+  then gave up on the rest).
+- **EEPROM**: console byte 0x20 with `GX=1 FB_CONSOLE=1`. With `GX=1` the
+  flows default to `ROM_VER=3.0.1` (and in simulation `ROM=noparity`).
+
+Tests:
+- `make -C sim gxsplit`: `sun3_gx` with the real engine, behind a master
+  that presents each access on the clock its predecessor is acknowledged,
+  over a memory shared with the engine. Routing (FHC CONFIG reads 0x601,
+  an FBC register reads back, other addresses reach memory), a register read
+  in all four words of the line, and a VRAM read straight after a fill
+  (held 25,277 clocks), a BLIT, and each of 16 FONT words, plus a CPU write
+  into a rectangle being filled that survives it. Mutations caught: no hold,
+  no byte reversal, no line copy. Removing the one-clock guard is not
+  caught: the engine's `busy_o` already rises before the host can start
+  another access (`doc/interface.md` 5). The guard is kept as the guide asks.
+- `make -C sim gxscanout`: `gx_scanout` behind the three-client `mig_arb`
+  and a stalling MIG model, every pixel of six frames against a model of
+  VRAM, the Bt458 and the cursor (inside, clipped at each edge, moved in the
+  middle of a frame), with clients 0 and 2 reading and writing with masks
+  at random, checked against a shadow. Each of seven mutations fails it:
+  cursor planes swapped, read mask ignored, byte order, one clock early, no
+  cursor latch, cursor bits reversed, client 2's mask inverted.
+- `tools/beprobe/gxprobe.S` (`g 4000`, any PROM): maps the card's pages,
+  checks the FHC's ID, a register read-back, an unused offset reading 0, a
+  fill, a BLIT and COLOR1/COLOR8 FONT writes through the CPU's view of
+  VRAM, and STATUS idle at the end. A first run expected FCOLOR from a
+  COLOR1 FONT with ROP 0xCCCC and got 0xFF: RASTEROP's four ROPs are chosen
+  per plane by FCOLOR[p], BCOLOR[p] (gx-spec 4), so 0xCCCC copies the glyph
+  bit into every plane. Opaque expansion is 0xFC30. With it, `gxprobe
+  PASS` (RD68021, PROM 1.9 `fast`, `GX=1 ROM_VER=1.9 ROM=fast`; about 1,000
+  characters at 9600 baud: `TIMEOUT_MS=4000`); the monitor's prompt comes
+  back after it.
+- `tb_sun3` with `GX=1` puts `sun3_gx` in front of its RAM model and serves
+  the engine's master from the same words; `+fb_dump` writes `gx.mem`, which
+  `tools/gxshot.py` renders.
+
+In simulation, PROM 3.0.1 puts its console on the GX (`make -C sim xsim
+CPU=rd68021 GX=1 DEFINES=SUN3_FB_CONSOLE TIMEOUT_MS=6000 XSIMARGS=
+"-testplusarg fb_dump"`, then `tools/gxshot.py`; 3 h wall clock with other
+runs alongside). The screen shows "No Keyboard Found: Using RS232 Port A as
+input!", "Selftest Completed.", the logo and "Sun Workstation, Model
+Sun-3/60C/G.", "ROM Rev 3.0.1, 4MB memory installed", the memory test,
+"Boot: sd(0,0,0)", "Device not found" and the `>` with its block cursor,
+all drawn through the engine (23,078 beats read, 163,692 written; HCMISC
+0x48f, video on; command 0x40). ttya stays silent. Unlike the bw2 under
+3.0.1 (see Boot PROM), the text is there.
+
+V3, the reference configuration with `GX=1 FB_CONSOLE=1` (`CPU_DIV=25`, 40
+MHz, `EFFORT=1`, `ALLOW_PW=1`, PROM 3.0.1): WNS +0.127 ns, WHS +0.037 ns;
+36,013 LUTs (+13,400 over the same build with neither board), 18,544
+registers, 91.5 BRAM tiles, 15 DSPs. V1 with the Wukong-Vintage board, the
+same plus `EXP=1` (`BOARD=v1s1`): WNS +0.513 ns, WHS +0.036 ns; 35,984
+LUTs, 91.5 BRAM tiles, 15 DSPs. Both meet 40 MHz.
+
+On the board (2026-12-19), the V1 with the Wukong-Vintage board, the build
+above loaded over JTAG (the flash keeps the cg4 build): PROM 3.0.1 boots
+SunOS 4.1.1 from the card, which attaches
+`cgsix0 at obmem 0xff000000 pri 4`, then `bwtwo0 at obmem 0xff000000 pri 4`
+and `bwtwo1 at obmem 0xff400000`, both "resolution 1600 x 1280":
+- The bw2 driver sizes itself from the P4 register's ID byte. That is now
+  the GX's FHC (0x60, size nibble 0 = 1600x1280); with the cg4 it was 0x41
+  (1152x900). The bw2 is not shown, so this is cosmetic.
+- `bwtwo1` is the GX's unused card offset 0x400000 (gx-spec 8.1:
+  "OVERLAY", unused; the cg4's overlay plane), which answers 0 as the
+  guide asks and as the engine's QEMU co-simulation does (an `empty_slot`).
+  Whether a real P4 GX answers there, so that a real 3/60 also shows a
+  `bwtwo1`, is not known.
+
+`tools/sunos/gxtest.c` (gcc 2.3.3 in `/usr/local/gcc-2.3.3/bin`; Sun's `cc`
+has no `volatile`) drives the GX through cgsix0's own mappings (FBC at mmap
+offset 0x70000000, VRAM at 0x70016000) and passes:
+- a fill, a BLIT and COLOR1/COLOR8 FONT writes, each read back from VRAM at
+  once, without waiting: the hold works on the real bus;
+- 20,000 fills of 240x50 in 0.70 s, about 343 Mpixel/s (423,234 issue
+  attempts refused as FULL and retried, the last fill's colour checked);
+  BLITs 31 Mpixel/s with an idle wait before each;
+- FBIOGTYPE: type 8 (`FBTYPE_SUNFAST_COLOR`), 1152 x 900, depth 8, cmsize
+  256; FBIOGETCMAP gives the PROM's map (0 white, the rest black), and
+  FBIOPUTCMAP returns after the driver's retrace interrupt: `vmstat -i`
+  counts cgsix0 0 -> 1.
+
+After gxtest, the console was untouched (black on white: colour 0 white, 1
+black, through `gx_scanout`'s palette). `openwin` starts OpenWindows 2 on
+its blue background, and `/usr/openwin/demo/xsol` shows its green
+background and red and black suits (reported by the user). sundiag's
+`cg6test` (`/usr/diag/sundiag/cg6test p v`, standalone, OpenWindows not
+running: polygons, lines, fills, BLITs, the TEC's view matrix, DRAWSTATUS
+and TEC exception checks) passes, its test patterns looking right on the
+screen (reported by the user). The disk's `/usr/demo/XGL` has sources only.
+Also fine on the board: the hardware cursor under OpenWindows, text
+scrolling in a cmdtool, and the telnet session stayed up through
+`cg6test`'s drawing. Not tried on a board: the V3 build.
+
+Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
+letter inside a character constant (`'x'<<8`), which only a traditional
+preprocessor substitutes. Under ANSI gcc every frame-buffer ioctl comes out
+wrong and the driver answers ENOTTY; `gxtest.c` spells the numbers out
+(or use `gcc -traditional`).
+
+With `GX=0` the PROM boot and `check`, beprobe (SSW 0111, 0141, 0125),
+rteprobe, nmiprobe, fpuprobe, `cg4scanout` (on the three-client
+`mig_arb`), `cg4regs`, `vint`, `scanout`, `fifobridge` and `cachedbridge`
+pass as before.
 
 ## Boot PROM
 

@@ -12,7 +12,7 @@
 #   make clean               drop the Vivado output (clean-ip: the MIG too)
 #
 # Knobs: CPU_HZ (20000000), CPU_DIV (56: 17.86 MHz, wins), BOARD (v1s1), CPU (suska|rd68021),
-# ETH (0|1), FB (1), SCSI (0), DISK_OFF_MIB (0), WB_FIFO (1), WB_CACHE (= WB_FIFO), WB_CACHE_IDX (9), VIDEO (0), FB_CONSOLE (0), FPU (0), FPU_WAIT (0), FPU_MODEL (68881), EXP (0), CG4 (0), EFFORT (0), MEM_MIB (16), ROM (noparity|pristine|fast), ROM_VER (1.9),
+# ETH (0|1), FB (1), SCSI (0), DISK_OFF_MIB (0), WB_FIFO (1), WB_CACHE (= WB_FIFO), WB_CACHE_IDX (9), VIDEO (0), FB_CONSOLE (0), FPU (0), FPU_WAIT (0), FPU_MODEL (68881), EXP (0), CG4 (0), GX (0), GX_XFORM (1), EFFORT (0), MEM_MIB (16), ROM (noparity|pristine|fast), ROM_VER (1.9),
 # ALLOW_PW (0), HW_URL (localhost:3121).
 #
 # Nothing here is committed; everything lands in ../build/syn.  Vivado runs
@@ -71,6 +71,15 @@ EXP     ?= 0
 # A 3/60C: the cg4 P4 colour board, shown on HDMI in place of the bw2 (needs
 # VIDEO=1; Wukong only for now).
 CG4     ?= 0
+# The GX (cg6) accelerator on the P4 slot (Inputs/SunGXEngine), shown on HDMI
+# in place of the bw2 (needs VIDEO=1 and WB_FIFO=1, not with CG4; Wukong
+# only).  Only PROM 3.0.1 puts its console on it, so ROM_VER defaults to it.
+# GX_XFORM=0 leaves out the TEC's transforms (about 1,800 LUTs).
+GX      ?= 0
+GX_XFORM ?= 1
+ifeq ($(GX),1)
+ROM_VER ?= 3.0.1
+endif
 # Implementation effort (build.tcl): 0 as always, 1 aggressive physical
 # optimisation before and after routing, 2 also performance synthesis and
 # ExtraTimingOpt placement.  Slower builds.
@@ -98,7 +107,7 @@ ROMFILE = bootrom_sun3_60_v$(ROM_VER)_$(ROM)_32bits.vh
 SYNDIR  = $(TOP)/build/syn
 IPDIR   = $(TOP)/build/ip/$(BOARD)/sun3_mig
 # Every knob that changes the bitstream is in its directory's name.
-OUTDIR  = $(SYNDIR)/vivado/$(BOARD)-$(CPU)-cpu$(CPU_MHZ_TAG)$(if $(CPU_DIV),-div$(CPU_DIV),)-$(MEM_MIB)m-v$(ROM_VER)-$(ROM)$(if $(filter 1,$(ETH)),-eth,)$(if $(filter 0,$(FB)),-nofb,)$(if $(filter 1,$(SCSI)),-scsi$(if $(filter-out 0,$(DISK_OFF_MIB)),-off$(DISK_OFF_MIB)m),)$(if $(filter 1,$(WB_FIFO)),-wbfifo,)$(if $(filter 1,$(WB_CACHE)),-wbcache$(if $(filter-out 9,$(WB_CACHE_IDX)),$(WB_CACHE_IDX)),)$(if $(filter 1,$(VIDEO)),-video,)$(if $(filter 1,$(FB_CONSOLE)),-fbcon,)$(if $(filter 1,$(FPU)),-fpu$(if $(filter 68882,$(FPU_MODEL)),82)$(if $(filter-out 0,$(FPU_WAIT)),w$(FPU_WAIT)),)$(if $(filter 1,$(EXP)),-exp,)$(if $(filter 1,$(CG4)),-cg4,)$(if $(filter-out 0,$(EFFORT)),-e$(EFFORT),)
+OUTDIR  = $(SYNDIR)/vivado/$(BOARD)-$(CPU)-cpu$(CPU_MHZ_TAG)$(if $(CPU_DIV),-div$(CPU_DIV),)-$(MEM_MIB)m-v$(ROM_VER)-$(ROM)$(if $(filter 1,$(ETH)),-eth,)$(if $(filter 0,$(FB)),-nofb,)$(if $(filter 1,$(SCSI)),-scsi$(if $(filter-out 0,$(DISK_OFF_MIB)),-off$(DISK_OFF_MIB)m),)$(if $(filter 1,$(WB_FIFO)),-wbfifo,)$(if $(filter 1,$(WB_CACHE)),-wbcache$(if $(filter-out 9,$(WB_CACHE_IDX)),$(WB_CACHE_IDX)),)$(if $(filter 1,$(VIDEO)),-video,)$(if $(filter 1,$(FB_CONSOLE)),-fbcon,)$(if $(filter 1,$(FPU)),-fpu$(if $(filter 68882,$(FPU_MODEL)),82)$(if $(filter-out 0,$(FPU_WAIT)),w$(FPU_WAIT)),)$(if $(filter 1,$(EXP)),-exp,)$(if $(filter 1,$(CG4)),-cg4,)$(if $(filter 1,$(GX)),-gx$(if $(filter 0,$(GX_XFORM)),nox),)$(if $(filter-out 0,$(EFFORT)),-e$(EFFORT),)
 BIT     = $(abspath $(OUTDIR))/sun3_wukong_$(BOARD).bit
 BIN     = $(BIT:.bit=.bin)
 WORKDIR = $(SYNDIR)/vivado/work-$(BOARD)
@@ -129,13 +138,14 @@ inputs:
 	$(TOP)/tools/patch_inputs.sh Wish7990
 	$(TOP)/tools/patch_inputs.sh Wish5380
 	$(TOP)/tools/patch_inputs.sh hdmi
+	$(TOP)/tools/patch_inputs.sh SunGXEngine
 
 bitstream: ip rom inputs | $(WORKDIR)
 	cd $(WORKDIR) && $(VIVADO) -mode batch -nojournal -nolog \
 		-source $(HERE)/build.tcl -tclargs $(CPU_HZ) $(if $(CPU_DIV),$(CPU_DIV),0) \
 		$(BOARD) $(CPU) $(ETH) $(MEM_MIB) $(ROMFILE) $(ALLOW_PW) $(abspath $(OUTDIR)) $(FB) \
 		$(SCSI) $(DISK_OFF_MIB) $(WB_FIFO) $(WB_CACHE) $(WB_CACHE_IDX) $(VIDEO) $(FB_CONSOLE) \
-		$(FPU) $(FPU_WAIT) $(FPU_MODEL) $(EXP) $(EFFORT) $(CG4)
+		$(FPU) $(FPU_WAIT) $(FPU_MODEL) $(EXP) $(EFFORT) $(CG4) $(GX) $(GX_XFORM)
 	@echo "bitstream: $(BIT)"
 	@echo "flash image: $(BIN)"
 
@@ -189,6 +199,7 @@ inputs:
 
 bitstream: rom inputs
 	@if [ "$(CG4)" = 1 ]; then echo "ERROR: CG4=1 is Wukong only for now"; exit 1; fi
+	@if [ "$(GX)" = 1 ]; then echo "ERROR: GX=1 is Wukong only"; exit 1; fi
 	mkdir -p $(abspath $(QOUTDIR)); rm -f $(SOF)
 	./altera.sh quartus_sh -t $(HERE)/quartus.tcl $(QARGS) \
 		-topent deca_top -stage asm -outdir $(abspath $(QOUTDIR)) \

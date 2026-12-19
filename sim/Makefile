@@ -25,10 +25,23 @@
 #   BOARD_MEM=fast|ddr3         board runs, default fast
 #   BOARD_LATENCY=<n>           board runs, fast: wait states, default 10
 #   CG4=1                       the cg4 colour board (xsim only)
+#   GX=1                        the GX (cg6) on the P4 slot (xsim only; ROM_VER 3.0.1 by default)
 #   DIAG=1                      diag switch on: the self test prints as it goes
 #   XSIMARGS=...                anything else for xsim, e.g. -testplusarg trace_from_ms=12
 
 CPU         ?= suska
+# GX=1 (xsim only): the GX (cg6) accelerator, Inputs/SunGXEngine behind the
+# FIFO bridge (+fb_dump then also writes gx.mem, for tools/gxshot.py).  Only
+# PROM 3.0.1 puts its console on it: ROM_VER and ROM default to 3.0.1 and
+# noparity (no fast list for it).  GX_XFORM=0: no TEC transforms.
+GX          ?= 0
+GX_XFORM    ?= 1
+ifeq ($(GX),1)
+ROM_VER     ?= 3.0.1
+ifeq ($(ROM_VER),3.0.1)
+ROM         ?= noparity
+endif
+endif
 ROM         ?= fast
 ROM_VER     ?= 1.9
 MEM_MIB     ?= 4
@@ -67,7 +80,7 @@ TOP = ..
 SHELL = /bin/bash
 
 # The run directory run_xsim.sh picks, so `check' reads the right log.
-TAG := $(CPU)-v$(ROM_VER)-$(ROM)-$(MEM_MIB)m-$(ETH)$(if $(filter 1,$(SCSI)),-scsi)$(if $(filter 1,$(WB_FIFO)),-wbfifo)$(if $(filter 1,$(WB_CACHE)),-wbcache$(if $(filter-out 9,$(WB_CACHE_IDX)),$(WB_CACHE_IDX)))$(if $(filter 1,$(FPU)),-fpu$(if $(filter 68882,$(FPU_MODEL)),82)$(if $(filter-out 0,$(FPU_WAIT)),w$(FPU_WAIT)))$(if $(filter 1,$(CG4)),-cg4)$(if $(filter-out 0,$(MEM_LATENCY)),-lat$(MEM_LATENCY))$(if $(filter-out 00000000,$(MEM_FILL)),-fill$(MEM_FILL))$(if $(filter-out 20000000,$(CPU_HZ)),-cpu$(shell echo $$(($(CPU_HZ)/1000000))))$(if $(filter-out 9600,$(BAUD)),-baud$(BAUD))$(foreach d,$(DEFINES),-$(subst =,_,$(d)))
+TAG := $(CPU)-v$(ROM_VER)-$(ROM)-$(MEM_MIB)m-$(ETH)$(if $(filter 1,$(SCSI)),-scsi)$(if $(filter 1,$(WB_FIFO)),-wbfifo)$(if $(filter 1,$(WB_CACHE)),-wbcache$(if $(filter-out 9,$(WB_CACHE_IDX)),$(WB_CACHE_IDX)))$(if $(filter 1,$(FPU)),-fpu$(if $(filter 68882,$(FPU_MODEL)),82)$(if $(filter-out 0,$(FPU_WAIT)),w$(FPU_WAIT)))$(if $(filter 1,$(CG4)),-cg4)$(if $(filter 1,$(GX)),-gx$(if $(filter 0,$(GX_XFORM)),nox))$(if $(filter-out 0,$(MEM_LATENCY)),-lat$(MEM_LATENCY))$(if $(filter-out 00000000,$(MEM_FILL)),-fill$(MEM_FILL))$(if $(filter-out 20000000,$(CPU_HZ)),-cpu$(shell echo $$(($(CPU_HZ)/1000000))))$(if $(filter-out 9600,$(BAUD)),-baud$(BAUD))$(foreach d,$(DEFINES),-$(subst =,_,$(d)))
 RUNDIR := $(TOP)/build/sim/xsim-$(TAG)
 BTAG := $(BOARD)-$(BOARD_MEM)-$(CPU)-v$(ROM_VER)-$(ROM)-$(MEM_MIB)m$(if $(filter fast,$(BOARD_MEM)),$(if $(filter-out 10,$(BOARD_LATENCY)),-lat$(BOARD_LATENCY)))$(if $(filter-out 20000000,$(CPU_HZ)),-cpu$(shell echo $$(($(CPU_HZ)/1000000))))$(if $(filter 1,$(WB_FIFO)),-wbfifo)$(if $(filter 1,$(WB_CACHE)),-wbcache$(if $(filter-out 9,$(WB_CACHE_IDX)),$(WB_CACHE_IDX)))$(if $(filter 1,$(FPU)),-fpu$(if $(filter 68882,$(FPU_MODEL)),82)$(if $(filter-out 0,$(FPU_WAIT)),w$(FPU_WAIT)))$(foreach d,$(DEFINES),-$(subst =,_,$(d)))
 BRUNDIR := $(TOP)/build/sim/board-$(BTAG)
@@ -85,6 +98,8 @@ export SUN3_FPU=$(FPU)
 export SUN3_FPU_WAIT=$(FPU_WAIT)
 export SUN3_FPU_MODEL=$(FPU_MODEL)
 export SUN3_CG4=$(CG4)
+export SUN3_GX=$(GX)
+export SUN3_GX_XFORM=$(GX_XFORM)
 export SUN3_MEM_LATENCY=$(MEM_LATENCY)
 export SUN3_MEM_FILL=$(MEM_FILL)
 export SUN3_CPU_HZ=$(CPU_HZ)
@@ -111,10 +126,10 @@ check:
 # Board-layer unit tests (sim/run_unit.sh): the DECA's DDR3 adapter and its
 # JTAG console bridge, each against a model of the IP it talks to; the FIFO
 # bridge, its dual-clock FIFO and its DECA adapter.
-decaddr3 decaconsole asyncfifo fifobridge cachedbridge decaddr3sync scanout vtiming adv7513 cg4regs cg4scanout vint:
+decaddr3 decaconsole asyncfifo fifobridge cachedbridge decaddr3sync scanout vtiming adv7513 cg4regs cg4scanout vint gxscanout gxsplit:
 	./run_unit.sh $@
 
 clean:
 	rm -rf $(TOP)/build/sim
 
-.PHONY: xsim check board board-check decaddr3 decaconsole asyncfifo fifobridge cachedbridge decaddr3sync scanout vtiming adv7513 cg4regs cg4scanout vint clean
+.PHONY: xsim check board board-check decaddr3 decaconsole asyncfifo fifobridge cachedbridge decaddr3sync scanout vtiming adv7513 cg4regs cg4scanout vint gxscanout gxsplit clean

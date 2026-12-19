@@ -12,6 +12,7 @@ compile_sun3() {
 	"$top/tools/patch_inputs.sh" z8530_scc
 	[ "$eth" = wish7990 ] && "$top/tools/patch_inputs.sh" Wish7990
 	[ "${scsi:-0}" = 1 ] && "$top/tools/patch_inputs.sh" Wish5380
+	[ "${gx:-0}" = 1 ] && "$top/tools/patch_inputs.sh" SunGXEngine
 
 	# The Sun-3 gateware is plain Verilog; compiled as such.
 	echo "== compiling the Sun-3 gateware (Verilog) =="
@@ -51,6 +52,15 @@ compile_sun3() {
 			"$top/rtl/sun3/sun3_si.sv")
 	fi
 	[ "${cg4:-0}" = 1 ] && sun3_sv+=("$top/rtl/sun3/sun3_cg4_regs.sv")
+	if [ "${gx:-0}" = 1 ]; then
+		# SunGXEngine, its package first (doc/porting-sun3fpga.md 8), and
+		# the wrapper that puts it behind the bridge.
+		local g="$top/build/inputs/SunGXEngine/src"
+		sun3_sv+=("$g/gxe_pkg.sv" "$g/gxe_fifo.sv" "$g/gxe_tec_fpu.sv" "$g/gxe_tec.sv"
+			"$g/gxe_fbc.sv" "$g/gxe_sys.sv" "$g/gxe_edge.sv" "$g/gxe_engine.sv"
+			"$g/gxe_wbm.sv" "$g/gxe_litedram.sv" "$g/gxe_top.sv"
+			"$top/rtl/sun3/sun3_gx.sv")
+	fi
 	sun3_sv+=("$top/build/inputs/z8530_scc/z8530_scc.sv")
 	if [ "$eth" = wish7990 ]; then
 		local w="$top/build/inputs/Wish7990/src"

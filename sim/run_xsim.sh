@@ -89,6 +89,16 @@ if [ "$fpu" = 1 ]; then
 fi
 cg4=${SUN3_CG4:-0}
 [ "$cg4" = 1 ] && tag="$tag-cg4"
+gx=${SUN3_GX:-0}
+gxxform=${SUN3_GX_XFORM:-1}
+if [ "$gx" = 1 ]; then
+	if [ "$cg4" = 1 ] || [ "$wbfifo" != 1 ]; then
+		echo "GX=1 needs WB_FIFO=1 and excludes CG4=1" >&2
+		exit 1
+	fi
+	tag="$tag-gx"
+	[ "$gxxform" = 0 ] && tag="${tag}nox"
+fi
 [ "$lat" != 0 ] && tag="$tag-lat$lat"
 [ "$fill" != 00000000 ] && tag="$tag-fill$fill"
 [ "$hz" != 20000000 ] && tag="$tag-cpu$((hz / 1000000))"
@@ -114,6 +124,7 @@ esac
 [ "$wbfifo" = 1 ] && defargs+=(-d SUN3_WB_FIFO)
 [ "$wbcache" = 1 ] && defargs+=(-d SUN3_WB_CACHE -d "SUN3_WB_CACHE_IDX=$wbcacheidx")
 [ "$cg4" = 1 ] && defargs+=(-d SUN3_CG4)
+[ "$gx" = 1 ] && defargs+=(-d SUN3_GX -d "SUN3_GX_XFORM=$gxxform")
 [ "$fpu" = 1 ] && defargs+=(-d SUN3_FPU -d "SUN3_FPU_WAIT=$fpuwait" -d "SUN3_FPU_MODEL=$fpumodel")
 for d in $SUN3_DEFINES; do
 	defargs+=(-d "$d")

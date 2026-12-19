@@ -3,6 +3,7 @@
 #   vivado -mode batch -source syn/build.tcl \
 #       -tclargs CPU_HZ CPU_DIV BOARD CPU ETH MEM_MIB ROMFILE ALLOW_PW OUTDIR FB \
 #                SCSI DISK_OFF_MIB WB_FIFO WB_CACHE WB_CACHE_IDX VIDEO FB_CONSOLE FPU FPU_WAIT FPU_MODEL EXP EFFORT CG4
+#                GX GX_XFORM
 #
 # Run through syn/Makefile, which owns the defaults and the output directory's
 # name (passed in, not recomputed here, so the two cannot disagree).
@@ -18,11 +19,11 @@ set top  [file normalize $here/..]
 
 source $here/boards.tcl
 
-if {[llength $argv] != 23} {
-    puts "ERROR: build.tcl wants 23 arguments (see its header), got [llength $argv]: $argv"
+if {[llength $argv] != 25} {
+    puts "ERROR: build.tcl wants 25 arguments (see its header), got [llength $argv]: $argv"
     exit 1
 }
-lassign $argv cpu_hz cpu_div board cpu eth mem_mib romfile allowpw outdir fb scsi disk_off_mib wb_fifo wb_cache wb_cache_idx video fb_console fpu fpu_wait fpu_model exp effort cg4
+lassign $argv cpu_hz cpu_div board cpu eth mem_mib romfile allowpw outdir fb scsi disk_off_mib wb_fifo wb_cache wb_cache_idx video fb_console fpu fpu_wait fpu_model exp effort cg4 gx gx_xform
 
 # CPU_DIV names the MMCM divider directly and wins over CPU_HZ in
 # wukong_clkgen.sv, so from here on cpu_hz is the clock that will exist -- it
@@ -104,6 +105,15 @@ if {$cg4 == 1} {
     }
     lappend defines SUN3_CG4
 }
+# The GX (cg6) on the P4 slot, shown on HDMI in place of the bw2.  Its
+# registers go through the FIFO bridge, in MIG's clock.
+if {$gx == 1} {
+    if {$video != 1 || $wb_fifo != 1 || $cg4 == 1} {
+        puts "ERROR: GX=1 needs VIDEO=1 and WB_FIFO=1, and excludes CG4=1"
+        exit 1
+    }
+    lappend defines SUN3_GX SUN3_GX_XFORM=$gx_xform
+}
 # The MC68881 (RD68884), or the MC68882 (RD68885, FPU_MODEL=68882), next to
 # the RD68021, at CpID 1.
 if {$fpu == 1} {
@@ -136,7 +146,7 @@ if {$wb_cache == 1} {
     lappend defines SUN3_WB_CACHE SUN3_WB_CACHE_IDX=$wb_cache_idx
 }
 
-puts "== Sun-3 for Wukong $board ($part), CPU $cpu at $cpu_hz Hz, $mem_mib MiB, PROM $romfile, ETH=$eth, FB=$fb, WB_FIFO=$wb_fifo, WB_CACHE=$wb_cache (IDX $wb_cache_idx), VIDEO=$video, CG4=$cg4, FB_CONSOLE=$fb_console, FPU=$fpu (wait $fpu_wait, model $fpu_model), EXP=$exp, EFFORT=$effort =="
+puts "== Sun-3 for Wukong $board ($part), CPU $cpu at $cpu_hz Hz, $mem_mib MiB, PROM $romfile, ETH=$eth, FB=$fb, WB_FIFO=$wb_fifo, WB_CACHE=$wb_cache (IDX $wb_cache_idx), VIDEO=$video, CG4=$cg4, GX=$gx (xform $gx_xform), FB_CONSOLE=$fb_console, FPU=$fpu (wait $fpu_wait, model $fpu_model), EXP=$exp, EFFORT=$effort =="
 if {$scsi == 1} {
     puts "== SCSI disk at $disk_off_mib MiB on the micro-SD ([expr {$disk_off_mib * 2048}] sectors) =="
 }
@@ -246,6 +256,15 @@ lappend sv \
 if {$cg4 == 1} {
     lappend sv $top/rtl/sun3/sun3_cg4_regs.sv $top/rtl/sun3/cg4_scanout.sv
 }
+if {$gx == 1} {
+    # SunGXEngine, its package first (doc/porting-sun3fpga.md 8).
+    # (not `gx': that is the knob, read again below)
+    set gxsrc $inputs/SunGXEngine/src
+    lappend sv $gxsrc/gxe_pkg.sv $gxsrc/gxe_fifo.sv $gxsrc/gxe_tec_fpu.sv $gxsrc/gxe_tec.sv \
+        $gxsrc/gxe_fbc.sv $gxsrc/gxe_sys.sv $gxsrc/gxe_edge.sv $gxsrc/gxe_engine.sv \
+        $gxsrc/gxe_wbm.sv $gxsrc/gxe_litedram.sv $gxsrc/gxe_top.sv \
+        $top/rtl/sun3/sun3_gx.sv $top/rtl/sun3/gx_scanout.sv
+}
 if {$video == 1} {
     set hd $inputs/hdmi/src
     lappend sv \
@@ -289,6 +308,10 @@ if {$wb_fifo == 1} {
 } else {
     read_xdc $here/wukong_wbcdc.xdc
     puts "== read wukong_wbcdc.xdc =="
+}
+if {$gx == 1} {
+    read_xdc $here/wukong_gx.xdc
+    puts "== read wukong_gx.xdc =="
 }
 if {$video == 1} {
     read_xdc $here/wukong_hdmi.xdc
@@ -348,6 +371,16 @@ if {$video == 1 && [llength [get_cells -quiet -hier -filter {NAME =~ *hdmiclk*}]
 if {$eth == 1 && [llength [get_cells -quiet -hier -filter {NAME =~ *mdio_station*}]] == 0} {
     puts "ERROR: ETH=1 but the netlist has no MDIO station: SUN3_ETH_WISH7990 did not reach the RTL"
     exit 1
+}
+if {$gx == 1} {
+    if {[llength [get_cells -quiet -hier -filter {NAME =~ *gx/engine/*}]] == 0} {
+        puts "ERROR: GX=1 but the netlist has no GX engine: SUN3_GX did not reach the RTL"
+        exit 1
+    }
+    if {[llength [get_cells -quiet -hier -filter {NAME =~ *gxirq_s_reg[0]}]] == 0} {
+        puts "ERROR: wukong_gx.xdc: *gxirq_s_reg[0] matches no cell -- its constraint is not applied"
+        exit 1
+    }
 }
 if {$wb_fifo == 1} {
     # wukong_wbfifo.xdc bounds the FIFO bridge's crossings by pattern, and a

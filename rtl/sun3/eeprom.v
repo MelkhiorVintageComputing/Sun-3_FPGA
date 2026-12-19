@@ -33,6 +33,8 @@ module eeprom(input CLK,
 `ifdef SUN3_FB_CONSOLE
  `ifdef SUN3_CG4
 	sram[11'h01f] = 8'h20; // primary terminal (0x20: the P4 board, here the cg4's overlay)
+ `elsif SUN3_GX
+	sram[11'h01f] = 8'h20; // primary terminal (0x20: the P4 board, here the GX; PROM 3.0.1 only)
  `else
 	sram[11'h01f] = 8'h00; // primary terminal (0x00: frame buffer and keyboard)
  `endif

@@ -126,6 +126,15 @@ module tb_sun3 #(
       .blk_buf_addr (blk_buf_addr), .blk_buf_wdata (blk_buf_wdata));
 `endif
 
+`ifdef SUN3_GX
+   // The GX (sun3_gx, below main memory's model): its interrupt and video
+   // state, declared ahead of their first use.
+   wire        gx_irq, gx_vid_we;
+   wire [1:0]  gx_vid_sel;
+   wire [7:0]  gx_vid_idx;
+   wire [31:0] gx_vid_data, gx_dac_ctrl, gx_cursor_xy, gx_hcmisc;
+`endif
+
 `ifdef SUN3_CG4
    // The cg4's vertical retrace, as cg4_scanout makes it: 42 lines of 1066 at
    // 60 Hz (0.66 ms of every 16.67 ms).
@@ -191,6 +200,9 @@ module tb_sun3 #(
       .cg4_cm_raddr  (8'h00),
       .cg4_cm_rdata  (),
 `endif
+`ifdef SUN3_GX
+      .gx_irq        (gx_irq),
+`endif
       .leds        (leds),
       .en_boot     (en_boot),
       .diag_switch (diag_switch),
@@ -213,19 +225,102 @@ module tb_sun3 #(
    );
 
    // ---- main memory -------------------------------------------------------
+   // The memory side of the bridge: the RAM model, or with SUN3_GX the GX
+   // first (sun3_gx.sv, as on the board), which takes its registers and
+   // passes the rest on.
+   wire        mw_cyc, mw_stb, mw_we, mw_ack;
+   wire [29:0] mw_adr;
+   wire [31:0] mw_dat_w, mw_dat_r;
+   wire [3:0]  mw_sel;
+   wire [127:0] mw_line;
+
+`ifdef SUN3_GX
+   // The engine's VRAM master, served here straight from the RAM model's
+   // words, GX_LAT clocks a beat (the board's is mig_arb's client 2).  Its
+   // lanes are the bridges' (sun3_gx reverses the engine's): word k of the
+   // beat is word v_adr*4 + k, bits 31:24 its lowest byte.
+   localparam int GX_LAT = 4;
+   wire         gv_cyc, gv_stb, gv_we;
+   wire [27:0]  gv_adr;
+   wire [15:0]  gv_sel;
+   wire [127:0] gv_dat_w;
+   logic [127:0] gv_dat_r = '0;
+   logic        gv_ack = 1'b0;
+   int          gv_wait = 0;
+   int unsigned gx_beats_r = 0, gx_beats_w = 0;
+   always @(posedge mem_clk) begin
+      gv_ack <= 1'b0;
+      if (gv_cyc && gv_stb && !gv_ack) begin
+         if (gv_wait < GX_LAT) gv_wait <= gv_wait + 1;
+         else begin
+            automatic int unsigned a = {gv_adr, 2'b00};
+            gv_wait <= 0;
+            for (int k = 0; k < 4; k++) begin
+               automatic logic [31:0] w = mem.fetch(a + k);
+               if (gv_we) begin
+                  for (int j = 0; j < 4; j++)
+                    if (gv_sel[4*k + j]) w[8*j +: 8] = gv_dat_w[32*k + 8*j +: 8];
+                  mem.mem[a + k] = w;
+               end
+               gv_dat_r[32*k +: 32] <= w;
+            end
+            if (gv_we) gx_beats_w++; else gx_beats_r++;
+            gv_ack <= 1'b1;
+         end
+      end
+   end
+
+   // What a scan-out would keep: the palette, overlay colours and cursor
+   // rows, from the vid_* events (gx_dump writes them out).
+   logic [23:0] gx_pal [0:255];
+   logic [23:0] gx_ovl [0:3];
+   logic [31:0] gx_cur [0:63];
+   initial begin
+      foreach (gx_pal[i]) gx_pal[i] = 24'h0;
+      foreach (gx_ovl[i]) gx_ovl[i] = 24'h0;
+      foreach (gx_cur[i]) gx_cur[i] = 32'h0;
+   end
+   always @(posedge mem_clk)
+     if (gx_vid_we)
+       case (gx_vid_sel)
+         2'd0: gx_pal[gx_vid_idx]                <= gx_vid_data[23:0];
+         2'd1: gx_ovl[gx_vid_idx[1:0]]           <= gx_vid_data[23:0];
+         2'd2: gx_cur[{1'b0, gx_vid_idx[4:0]}]   <= gx_vid_data;
+         2'd3: gx_cur[{1'b1, gx_vid_idx[4:0]}]   <= gx_vid_data;
+       endcase
+
+   sun3_gx #(.XFORM(`SUN3_GX_XFORM != 0), .UNIT_CLKS(14)) gx (
+      .clk (mem_clk), .rst (mem_rst),
+      .s_cyc (wb_cyc), .s_stb (wb_stb), .s_adr (wb_adr), .s_dat_i (wb_dat_w),
+      .s_sel (wb_sel), .s_we (wb_we), .s_dat_o (wb_dat_r), .s_ack (wb_ack),
+      .s_line (wb_line),
+      .m_cyc (mw_cyc), .m_stb (mw_stb), .m_adr (mw_adr), .m_dat_o (mw_dat_w),
+      .m_sel (mw_sel), .m_we (mw_we), .m_dat_i (mw_dat_r), .m_ack (mw_ack),
+      .m_line (mw_line),
+      .v_cyc (gv_cyc), .v_stb (gv_stb), .v_we (gv_we), .v_adr (gv_adr), .v_sel (gv_sel),
+      .v_dat_o (gv_dat_w), .v_dat_i (gv_dat_r), .v_ack (gv_ack),
+      .irq (gx_irq),
+      .vid_we (gx_vid_we), .vid_sel (gx_vid_sel), .vid_idx (gx_vid_idx), .vid_data (gx_vid_data),
+      .dac_ctrl (gx_dac_ctrl), .cursor_xy (gx_cursor_xy), .hcmisc (gx_hcmisc)
+   );
+`else
+   assign mw_cyc = wb_cyc;  assign mw_stb = wb_stb;  assign mw_adr = wb_adr;
+   assign mw_dat_w = wb_dat_w;  assign mw_sel = wb_sel;  assign mw_we = wb_we;
+   assign wb_dat_r = mw_dat_r;  assign wb_ack = mw_ack;  assign wb_line = mw_line;
+`endif
 
    wb_ram_model #(.ACK_LATENCY(MEM_LATENCY), .FILL(MEM_FILL)) mem (
       .clk      (mem_clk),
       .reset    (mem_rst),
-      .wb_cyc_i (wb_cyc),
-      .wb_stb_i (wb_stb),
-      .wb_adr_i (wb_adr),
-      .wb_dat_i (wb_dat_w),
-      .wb_sel_i (wb_sel),
-      .wb_we_i  (wb_we),
-      .wb_dat_o (wb_dat_r),
-      .wb_ack_o (wb_ack),
-      .wb_line_o(wb_line)
+      .wb_cyc_i (mw_cyc),
+      .wb_stb_i (mw_stb),
+      .wb_adr_i (mw_adr),
+      .wb_dat_i (mw_dat_w),
+      .wb_sel_i (mw_sel),
+      .wb_we_i  (mw_we),
+      .wb_dat_o (mw_dat_r),
+      .wb_ack_o (mw_ack),
+      .wb_line_o(mw_line)
    );
 
    // ---- console -----------------------------------------------------------
@@ -390,6 +485,32 @@ module tb_sun3 #(
       end
    endtask
 `endif
+`ifdef SUN3_GX
+   // The GX: a header (Bt458 command, read mask, HCMISC, CURSOR_XY), the
+   // palette, the overlay colours, the two cursor planes, then VRAM (byte
+   // 0x0F800000, 1 MiB) as 32-bit words in DDR3 order.  tools/gxshot.py
+   // renders it.
+   task automatic gx_dump(input string path);
+      int fd;
+      begin
+         fd = $fopen(path, "w");
+         if (fd == 0) return;
+         $fdisplay(fd, "# command read_mask hcmisc cursor_xy");
+         $fdisplay(fd, "%02x %02x %08x %08x", gx_dac_ctrl[23:16], gx_dac_ctrl[7:0],
+                   gx_hcmisc, gx_cursor_xy);
+         $fdisplay(fd, "# palette");
+         for (int i = 0; i < 256; i++) $fdisplay(fd, "%06x", gx_pal[i]);
+         $fdisplay(fd, "# overlay");
+         for (int i = 0; i < 4; i++)   $fdisplay(fd, "%06x", gx_ovl[i]);
+         $fdisplay(fd, "# cursor");
+         for (int i = 0; i < 64; i++)  $fdisplay(fd, "%08x", gx_cur[i]);
+         $fdisplay(fd, "# vram");
+         for (int unsigned w = 0; w < 262144; w++) $fdisplay(fd, "%08x", mem.fetch(32'h03E00000 + w));
+         $fclose(fd);
+         $display("[%0.3f ms] GX written to %s", $realtime / 1.0e6, path);
+      end
+   endtask
+`endif
    real fb_dump_ms = 0.0;
    int  fb_dump_idx = 0;
    initial begin
@@ -426,6 +547,11 @@ module tb_sun3 #(
       if ($test$plusargs("fb_dump") || fb_dump_ms > 0.0) cg4_dump("cg4.mem");
       $display("[cg4] video %0d, command %02x, read mask %02x; level-4 interrupts taken: see the P4 register",
                dut.sun3.cg4.video_on, dut.sun3.cg4.command, dut.sun3.cg4.read_mask);
+`endif
+`ifdef SUN3_GX
+      if ($test$plusargs("fb_dump") || fb_dump_ms > 0.0) gx_dump("gx.mem");
+      $display("[gx] HCMISC %08x, command %02x, read mask %02x; engine beats: %0d read, %0d written",
+               gx_hcmisc, gx_dac_ctrl[23:16], gx_dac_ctrl[7:0], gx_beats_r, gx_beats_w);
 `endif
 `ifdef SUN3_WB_CACHE
       $display("[cache] %0d lines: reads %0d hit, %0d miss (%0d lookups not usable), %0d uncached; writes %0d hit, %0d miss, %0d invalidated; %0d fills",

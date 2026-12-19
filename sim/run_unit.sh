@@ -20,6 +20,10 @@
 #   ./run_unit.sh cg4regs      sun3_cg4_regs: the cg4's P4 register and Bt458
 #   ./run_unit.sh cg4scanout   cg4_scanout behind mig_arb: every pixel, bursts
 #   ./run_unit.sh vint         sun3_video_int: V.INT- as U805/U1004 make it
+#   ./run_unit.sh gxsplit      sun3_gx (with the engine): routing, the line,
+#                              the VRAM hold
+#   ./run_unit.sh gxscanout    gx_scanout behind the three-client mig_arb:
+#                              every pixel, the cursor, clients 0 and 2 checked
 #
 # Copied, with its testbenches, from the Sun-2 project's sim/run_unit.sh.
 #
@@ -34,7 +38,7 @@ if [ -z "${LIBRARY_PATH:-}" ] && [ -e /usr/lib/x86_64-linux-gnu/crt1.o ]; then
 	export LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
 fi
 
-what=${1:?usage: run_unit.sh decaddr3|decaconsole|asyncfifo|fifobridge|cachedbridge|scanout|vtiming|adv7513|decaddr3sync|cg4regs|cg4scanout|vint}
+what=${1:?usage: run_unit.sh decaddr3|decaconsole|asyncfifo|fifobridge|cachedbridge|scanout|vtiming|adv7513|decaddr3sync|cg4regs|cg4scanout|vint|gxscanout|gxsplit}
 rundir="$top/build/sim/unit-$what"
 rm -rf "$rundir"; mkdir -p "$rundir"; cd "$rundir"
 
@@ -110,6 +114,29 @@ cg4scanout)
 		"$top/tb/tb_cg4_scanout.sv"
 	step xelab -debug off -O3 --timescale 1ns/1ps work.tb_cg4_scanout -s cg4scanout_sim
 	verdict cg4scanout_sim
+	;;
+gxsplit)
+	# sun3_gx with the real gxe_top, behind a bridge-like master and a memory
+	# shared with the engine: routing, register reads in every word of the
+	# line, VRAM accesses held until the engine is idle.
+	"$top/tools/patch_inputs.sh" SunGXEngine
+	g="$top/build/inputs/SunGXEngine/src"
+	step xvlog --sv -i "$top/rtl/sun3" "$g/gxe_pkg.sv" "$g/gxe_fifo.sv" \
+		"$g/gxe_tec_fpu.sv" "$g/gxe_tec.sv" "$g/gxe_fbc.sv" "$g/gxe_sys.sv" \
+		"$g/gxe_edge.sv" "$g/gxe_engine.sv" "$g/gxe_wbm.sv" "$g/gxe_litedram.sv" \
+		"$g/gxe_top.sv" "$top/rtl/sun3/sun3_gx.sv" "$top/tb/tb_gx_split.sv"
+	step xelab -debug off -O3 --timescale 1ns/1ps work.tb_gx_split -s gxsplit_sim
+	verdict gxsplit_sim
+	;;
+gxscanout)
+	# gx_scanout behind the real mig_arb (client 1's bursts, clients 0 and 2
+	# reading and writing at random), every pixel of five frames against a
+	# model of VRAM, the Bt458 and the THC's cursor.
+	step xvlog --sv -i "$top/rtl/sun3" \
+		"$top/boards/Wukong/mig_arb.sv" "$top/rtl/sun3/gx_scanout.sv" \
+		"$top/tb/tb_gx_scanout.sv"
+	step xelab -debug off -O3 --timescale 1ns/1ps work.tb_gx_scanout -s gxscanout_sim
+	verdict gxscanout_sim
 	;;
 vint)
 	# The video interrupt as the 3/60's PALs make it (U805, U1004).

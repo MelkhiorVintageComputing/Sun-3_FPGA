@@ -48,6 +48,15 @@
 //                        behind the bridge), shown on the board's video output
 //                        in place of the bw2 (cg4_scanout.sv); needs
 //                        SUN3_VIDEO.  The bw2 is still there, unseen
+//   SUN3_GX              the GX (cg6) accelerator on the P4 slot, always
+//                        fitted (sun3_gx.sv: Inputs/SunGXEngine in the memory
+//                        clock, behind the bridge), shown on the board's video
+//                        output in place of the bw2 (gx_scanout.sv); needs
+//                        SUN3_VIDEO and SUN3_WB_FIFO, not with SUN3_CG4.  Only
+//                        PROM 3.0.1 puts its console on it (console byte 0x20).
+//                        The bw2 is still there, unseen
+//   SUN3_GX_XFORM        with SUN3_GX: the TEC's transforms (HAS_TEC_XFORM);
+//                        0 leaves the TEC page as storage
 //   SUN3_EXPBOARD        Wukong only: the Wukong-Vintage expansion board on the
 //                        40-pin header J12 (boards/Wukong/Wukong-Vintage): keyboard
 //                        and mouse, ttyb (a CH342K), the diag LEDs, and on a
@@ -82,6 +91,10 @@
 `endif
 `ifndef SUN3_FPU_MODEL
  `define SUN3_FPU_MODEL 68881
+`endif
+
+`ifndef SUN3_GX_XFORM
+ `define SUN3_GX_XFORM 1
 `endif
 
 `ifndef SUN3_MEM_MIB
