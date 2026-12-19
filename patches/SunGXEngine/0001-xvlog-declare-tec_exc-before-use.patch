@@ -1,0 +1,25 @@
+xvlog: declare tec_exc before its first use (gxe_fbc.sv).
+
+Vivado's xvlog refuses an identifier used before its declaration
+(VRFC 10-3380); Verilator and Icarus accept it.
+
+--- a/src/gxe_fbc.sv	2026-12-19 10:14:52.114465639 +0100
++++ b/src/gxe_fbc.sv	2026-12-19 10:14:52.126465831 +0100
+@@ -285,6 +285,8 @@
+                      ? (config_i[gxe_pkg::CFG_SC_WIDTH + 2] ? 3'd5 : 3'd4)
+                      : {1'b0, config_i[gxe_pkg::CFG_RES +: 2]};
+ 
++  // Declared here, before its first use below (xvlog insists).
++  logic        tec_exc;
+   logic [31:0] status_now;
+   always_comb begin
+     status_now = '0;
+@@ -375,7 +377,7 @@
+   wire        tec_thc = SC && tec && (off == gxe_pkg::TEC_LINECOUNT || off == gxe_pkg::TEC_VDS);
+ 
+   // ---- the TEC transform pipeline (HAS_TEC_XFORM) ------------------------------
+-  logic        tec_busy, tec_rvalid, tec_exc, al_valid;
++  logic        tec_busy, tec_rvalid, al_valid;
+   logic [31:0] tec_rdat, al_dat;
+   logic [11:0] al_off;
+   logic [1:0]  al_code;

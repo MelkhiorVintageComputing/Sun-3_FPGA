@@ -46,6 +46,12 @@
 // the scan-outs keep theirs short.  fb_scanout asks for one beat at a time
 // (c1_len = 1), as before.
 //
+// **Client 2 is the GX's drawing engine** (sun3_gx, SUN3_GX): read and write,
+// masked, one beat a request, like client 0.  The three take turns: when
+// several ask, the first after the last owner in the order 0, 1, 2 wins, so
+// the scan-out waits at most one transaction of each of the others.  Tie
+// c2_req low when there is no GX.
+//
 module mig_arb #(
     parameter int APP_ADDR_WIDTH = 28,
     parameter int APP_DATA_WIDTH = 128,
@@ -71,6 +77,15 @@ module mig_arb #(
     output reg                       c1_done,
     output reg  [APP_DATA_WIDTH-1:0] c1_rdata,
 
+    // ---- client 2: the GX's engine, read and write ------------------------
+    input  wire [APP_ADDR_WIDTH-1:0] c2_addr,
+    input  wire                      c2_we,
+    input  wire [APP_DATA_WIDTH-1:0] c2_wdata,
+    input  wire [APP_MASK_WIDTH-1:0] c2_wmask,
+    input  wire                      c2_req,     // held until c2_done
+    output reg                       c2_done,
+    output reg  [APP_DATA_WIDTH-1:0] c2_rdata,
+
     // ---- MIG user interface ---------------------------------------------
     output reg  [APP_ADDR_WIDTH-1:0] app_addr,
     output reg  [2:0]                app_cmd,
@@ -93,8 +108,8 @@ module mig_arb #(
    typedef enum logic [1:0] { S_IDLE, S_WRITE, S_READ } state_t;
    state_t state;
 
-   reg       owner;        // which client the transaction in flight belongs to
-   reg       last_owner;   // for the round robin
+   reg [1:0] owner;        // which client the transaction in flight belongs to
+   reg [1:0] last_owner;   // for the round robin
 
    // A read is a burst of `len' beats (one for client 0): `issued' commands
    // taken by MIG so far, `returned' beats back.
@@ -118,12 +133,25 @@ module mig_arb #(
    // clock slower for no visible reason.
    wire      c0_ask = c0_req & ~c0_done;
    wire      c1_ask = c1_req & ~c1_done;
+   wire      c2_ask = c2_req & ~c2_done;
 
-   // Round robin: when both ask, the one that did not go last wins.
-   wire      pick = (c0_ask & c1_ask) ? ~last_owner
-                  :  c0_ask           ? 1'b0
-                  :                     1'b1;
-   wire      any_req = c0_ask | c1_ask;
+   // Round robin: the first asking client after the last owner, in the order
+   // 0, 1, 2, 0...
+   reg [1:0] pick;
+   always @* begin
+      case (last_owner)
+        2'd0:    pick = c1_ask ? 2'd1 : c2_ask ? 2'd2 : 2'd0;
+        2'd1:    pick = c2_ask ? 2'd2 : c0_ask ? 2'd0 : 2'd1;
+        default: pick = c0_ask ? 2'd0 : c1_ask ? 2'd1 : 2'd2;
+      endcase
+   end
+   wire      any_req = c0_ask | c1_ask | c2_ask;
+
+   // The client picked (only 0 and 2 write).
+   wire                      pick_we    = (pick == 2'd0) ? c0_we    : (pick == 2'd2) ? c2_we : 1'b0;
+   wire [APP_DATA_WIDTH-1:0] pick_wdata = (pick == 2'd0) ? c0_wdata : c2_wdata;
+   wire [APP_MASK_WIDTH-1:0] pick_wmask = (pick == 2'd0) ? c0_wmask : c2_wmask;
+   wire [APP_ADDR_WIDTH-1:0] pick_addr  = (pick == 2'd0) ? c0_addr  : (pick == 2'd1) ? c1_addr : c2_addr;
 
    always @(posedge ui_clk) begin
       if (ui_rst) begin
@@ -137,18 +165,21 @@ module mig_arb #(
          app_wdf_mask <= '1;
          cmd_done     <= 1'b0;
          dat_done     <= 1'b0;
-         owner        <= 1'b0;
-         last_owner   <= 1'b1;
+         owner        <= 2'd0;
+         last_owner   <= 2'd2;
          c0_done      <= 1'b0;
          c1_done      <= 1'b0;
+         c2_done      <= 1'b0;
          c0_rdata     <= '0;
          c1_rdata     <= '0;
+         c2_rdata     <= '0;
          len          <= 5'd1;
          issued       <= 5'd0;
          returned     <= 5'd0;
       end else begin
          c0_done <= 1'b0;
          c1_done <= 1'b0;
+         c2_done <= 1'b0;
 
          case (state)
            S_IDLE: begin
@@ -164,26 +195,19 @@ module mig_arb #(
                  app_en     <= 1'b1;
                  issued     <= 5'd0;
                  returned   <= 5'd0;
-                 len        <= (pick == 1'b1 && c1_len != 5'd0) ? c1_len : 5'd1;
+                 len        <= (pick == 2'd1 && c1_len != 5'd0) ? c1_len : 5'd1;
+                 app_addr   <= pick_addr;
 
-                 if (pick == 1'b0) begin
-                    app_addr <= c0_addr;
-                    if (c0_we) begin
-                       app_cmd      <= CMD_WRITE;
-                       app_wdf_data <= c0_wdata;
-                       app_wdf_mask <= c0_wmask;
-                       app_wdf_wren <= 1'b1;
-                       app_wdf_end  <= 1'b1;   // single beat, so also the last
-                       state        <= S_WRITE;
-                    end else begin
-                       app_cmd <= CMD_READ;
-                       state   <= S_READ;
-                    end
+                 if (pick_we) begin
+                    app_cmd      <= CMD_WRITE;
+                    app_wdf_data <= pick_wdata;
+                    app_wdf_mask <= pick_wmask;
+                    app_wdf_wren <= 1'b1;
+                    app_wdf_end  <= 1'b1;   // single beat, so also the last
+                    state        <= S_WRITE;
                  end else begin
-                    // The scan-out only ever reads.
-                    app_addr <= c1_addr;
-                    app_cmd  <= CMD_READ;
-                    state    <= S_READ;
+                    app_cmd <= CMD_READ;
+                    state   <= S_READ;
                  end
               end
            end
@@ -193,8 +217,9 @@ module mig_arb #(
               if (app_wdf_wren && app_wdf_rdy) begin app_wdf_wren <= 1'b0;
                                                     app_wdf_end  <= 1'b0; dat_done <= 1'b1; end
               if (cmd_ok && dat_ok) begin
-                 c0_done <= 1'b1;               // only client 0 writes
-                 state   <= S_IDLE;
+                 if (owner == 2'd2) c2_done <= 1'b1;   // clients 0 and 2 write
+                 else               c0_done <= 1'b1;
+                 state <= S_IDLE;
               end
            end
 
@@ -207,13 +232,11 @@ module mig_arb #(
               end
               // Data: in request order, one beat per valid.
               if (app_rd_data_valid) begin
-                 if (owner == 1'b0) begin
-                    c0_rdata <= app_rd_data;
-                    c0_done  <= 1'b1;
-                 end else begin
-                    c1_rdata <= app_rd_data;
-                    c1_done  <= 1'b1;
-                 end
+                 case (owner)
+                   2'd0:    begin c0_rdata <= app_rd_data; c0_done <= 1'b1; end
+                   2'd1:    begin c1_rdata <= app_rd_data; c1_done <= 1'b1; end
+                   default: begin c2_rdata <= app_rd_data; c2_done <= 1'b1; end
+                 endcase
                  returned <= returned + 5'd1;
                  if (returned + 5'd1 == len) state <= S_IDLE;
               end

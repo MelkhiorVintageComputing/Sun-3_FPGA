@@ -334,6 +334,14 @@ module wukong_top #(
    wire [7:0]  cg4_read_mask, cg4_command, cg4_cm_raddr;
    wire [23:0] cg4_ovl0, cg4_ovl1, cg4_ovl2, cg4_ovl3, cg4_cm_rdata;
 `endif
+`ifdef SUN3_GX
+   // The GX (sun3_gx.sv, in ui_clk): its interrupt for the machine, and its
+   // video state for the scan-out.
+   wire        gx_irq, gx_vid_we;
+   wire [1:0]  gx_vid_sel;
+   wire [7:0]  gx_vid_idx;
+   wire [31:0] gx_vid_data, gx_dac_ctrl, gx_cursor_xy, gx_hcmisc;
+`endif
 
    assign diag_leds0  = leds;
    assign extra_leds0 = todebug;
@@ -435,6 +443,9 @@ module wukong_top #(
        .cg4_cm_raddr  (cg4_cm_raddr),
        .cg4_cm_rdata  (cg4_cm_rdata),
 `endif
+`ifdef SUN3_GX
+       .gx_irq        (gx_irq),
+`endif
        .leds        (leds),
        .en_boot     (en_boot),
        .diag_switch (diag_switch),
@@ -479,6 +490,10 @@ module wukong_top #(
    assign cg4_cm_clk   = 1'b0;
    assign cg4_cm_raddr = 8'h0;
  `endif
+ `ifdef SUN3_GX
+   // No GX without the MIG path: its registers would never answer.
+   assign gx_irq = 1'b0;
+ `endif
  `ifdef SUN3_VIDEO
    assign tmds_p = 3'b000; assign tmds_n = 3'b111;
    assign tmds_clk_p = 1'b0; assign tmds_clk_n = 1'b1;
@@ -495,22 +510,66 @@ module wukong_top #(
    wire [127:0] app_rd_data;
    wire         app_rd_data_valid, app_rd_data_end;
 
-   wire [27:0]  c0_addr, c1_addr;
-   wire [4:0]   c1_len;               // client 1's burst: 1 for the bw2, up to 18 for the cg4
-   wire         c0_we, c0_req, c0_done, c1_req, c1_done;
-   wire [127:0] c0_wdata, c0_rdata, c1_rdata;
-   wire [15:0]  c0_wmask;
+   wire [27:0]  c0_addr, c1_addr, c2_addr;
+   wire [4:0]   c1_len;               // client 1's burst: 1 for the bw2, up to 18 for the cg4 and the GX
+   wire         c0_we, c0_req, c0_done, c1_req, c1_done, c2_we, c2_req, c2_done;
+   wire [127:0] c0_wdata, c0_rdata, c1_rdata, c2_wdata, c2_rdata;
+   wire [15:0]  c0_wmask, c2_wmask;
 
 `ifdef SUN3_WB_FIFO
+   // The memory side of the bridge: straight to wb_mig_sync, or through the
+   // GX, which takes its registers and holds VRAM accesses while it draws.
+   wire        mw_cyc, mw_stb, mw_we, mw_ack;
+   wire [29:0] mw_adr;
+   wire [31:0] mw_dat_m2s, mw_dat_s2m;
+   wire [3:0]  mw_sel;
+   wire [127:0] mw_line;
+ `ifdef SUN3_GX
+   // The GX's engine on client 2: one beat a request.  Its byte lanes are
+   // already in the bridges' order (sun3_gx); MIG's mask is "do not write".
+   wire         gv_cyc, gv_stb, gv_we;
+   wire [27:0]  gv_adr;
+   wire [15:0]  gv_sel;
+   wire [127:0] gv_dat_m2s;
+   assign c2_addr  = {gv_adr[24:0], 3'b000};
+   assign c2_we    = gv_we;
+   assign c2_wdata = gv_dat_m2s;
+   assign c2_wmask = ~gv_sel;
+   assign c2_req   = gv_cyc & gv_stb;
+
+   sun3_gx #(.XFORM(`SUN3_GX_XFORM != 0)) gx (
+       .clk (ui_clk), .rst (ui_clk_sync_rst),
+       .s_cyc (wb_cyc), .s_stb (wb_stb), .s_adr (wb_adr), .s_dat_i (wb_dat_m2s),
+       .s_sel (wb_sel), .s_we (wb_we), .s_dat_o (wb_dat_s2m), .s_ack (wb_ack),
+       .s_line (wb_line_s2m),
+       .m_cyc (mw_cyc), .m_stb (mw_stb), .m_adr (mw_adr), .m_dat_o (mw_dat_m2s),
+       .m_sel (mw_sel), .m_we (mw_we), .m_dat_i (mw_dat_s2m), .m_ack (mw_ack),
+       .m_line (mw_line),
+       .v_cyc (gv_cyc), .v_stb (gv_stb), .v_we (gv_we), .v_adr (gv_adr), .v_sel (gv_sel),
+       .v_dat_o (gv_dat_m2s), .v_dat_i (c2_rdata), .v_ack (c2_done),
+       .irq (gx_irq),
+       .vid_we (gx_vid_we), .vid_sel (gx_vid_sel), .vid_idx (gx_vid_idx), .vid_data (gx_vid_data),
+       .dac_ctrl (gx_dac_ctrl), .cursor_xy (gx_cursor_xy), .hcmisc (gx_hcmisc)
+   );
+ `else
+   assign mw_cyc = wb_cyc;  assign mw_stb = wb_stb;  assign mw_adr = wb_adr;
+   assign mw_dat_m2s = wb_dat_m2s;  assign mw_sel = wb_sel;  assign mw_we = wb_we;
+   assign wb_dat_s2m = mw_dat_s2m;  assign wb_ack = mw_ack;  assign wb_line_s2m = mw_line;
+   assign c2_addr = 28'h0; assign c2_we = 1'b0; assign c2_wdata = '0; assign c2_wmask = '1;
+   assign c2_req  = 1'b0;
+ `endif
+
    wb_mig_sync adapter_sync (
-       .wb_cyc_i (wb_cyc), .wb_stb_i (wb_stb), .wb_adr_i (wb_adr),
-       .wb_dat_i (wb_dat_m2s), .wb_sel_i (wb_sel), .wb_we_i (wb_we),
-       .wb_dat_o (wb_dat_s2m), .wb_ack_o (wb_ack), .wb_line_o (wb_line_s2m),
+       .wb_cyc_i (mw_cyc), .wb_stb_i (mw_stb), .wb_adr_i (mw_adr),
+       .wb_dat_i (mw_dat_m2s), .wb_sel_i (mw_sel), .wb_we_i (mw_we),
+       .wb_dat_o (mw_dat_s2m), .wb_ack_o (mw_ack), .wb_line_o (mw_line),
 
        .c_addr (c0_addr), .c_we (c0_we), .c_wdata (c0_wdata), .c_wmask (c0_wmask),
        .c_req (c0_req), .c_done (c0_done), .c_rdata (c0_rdata)
    );
 `else
+   assign c2_addr = 28'h0; assign c2_we = 1'b0; assign c2_wdata = '0; assign c2_wmask = '1;
+   assign c2_req  = 1'b0;
    // Keep the instance name: syn/wukong_wbcdc.xdc names adapter/* by path.
    wb_to_mig_ui adapter (
        .clk_wb   (cpu_clk),
@@ -575,6 +634,18 @@ module wukong_top #(
        .cm_raddr (cg4_cm_raddr), .cm_rdata (cg4_cm_rdata)
    );
    assign cg4_cm_clk = clk_pixel;
+`elsif SUN3_GX
+   // The GX: its VRAM (DDR3 byte 0x0F800000) through its DAC and cursor
+   // (gx_scanout.sv), in bursts on client 1.  The bw2 is there but unseen.
+   gx_scanout #(.SCREEN_W(SCR_W), .SCREEN_H(SCR_H)) scanout (
+       .ui_clk (ui_clk), .ui_rst (ui_clk_sync_rst),
+       .c_addr (c1_addr), .c_len (c1_len), .c_req (c1_req), .c_done (c1_done),
+       .c_rdata (c1_rdata),
+       .vid_we (gx_vid_we), .vid_sel (gx_vid_sel), .vid_idx (gx_vid_idx), .vid_data (gx_vid_data),
+       .dac_ctrl (gx_dac_ctrl), .cursor_xy (gx_cursor_xy), .hcmisc (gx_hcmisc),
+       .clk_pixel (clk_pixel), .pix_rst (pix_rst),
+       .cx (cx), .cy (cy), .rgb (rgb)
+   );
 `else
    fb_scanout #(.FB_APP_BASE(28'h7F00000),    // byte 0x0FE00000, the bridges' window
                 .SCREEN_W(SCR_W), .SCREEN_H(SCR_H)) scanout (
@@ -635,6 +706,9 @@ module wukong_top #(
 
        .c1_addr (c1_addr), .c1_len (c1_len), .c1_req (c1_req), .c1_done (c1_done),
        .c1_rdata (c1_rdata),
+
+       .c2_addr (c2_addr), .c2_we (c2_we), .c2_wdata (c2_wdata), .c2_wmask (c2_wmask),
+       .c2_req (c2_req), .c2_done (c2_done), .c2_rdata (c2_rdata),
 
        .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
        .app_wdf_data (app_wdf_data), .app_wdf_mask (app_wdf_mask),

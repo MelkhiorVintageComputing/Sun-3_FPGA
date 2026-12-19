@@ -130,6 +130,8 @@ module tb_cg4_scanout;
        .c0_req (c0_req), .c0_done (c0_done), .c0_rdata (c0_rdata),
        .c1_addr (c1_addr), .c1_len (c1_len), .c1_req (c1_req), .c1_done (c1_done),
        .c1_rdata (c1_rdata),
+       .c2_addr ('0), .c2_we (1'b0), .c2_wdata ('0), .c2_wmask ('0),
+       .c2_req (1'b0), .c2_done (), .c2_rdata (),
        .app_addr (app_addr), .app_cmd (app_cmd), .app_en (app_en), .app_rdy (app_rdy),
        .app_wdf_data (app_wdf_data), .app_wdf_mask (app_wdf_mask),
        .app_wdf_wren (app_wdf_wren), .app_wdf_end (app_wdf_end), .app_wdf_rdy (1'b1),

@@ -83,6 +83,10 @@ module sun3_top(/* clock, reset */
 	   input wire [7:0]  cg4_cm_raddr,
 	   output wire [23:0] cg4_cm_rdata,
 `endif
+`ifdef SUN3_GX
+	   /* the GX's interrupt (sun3_gx.sv, the memory clock), a level */
+	   input wire 	     gx_irq,
+`endif
 	   /* leds, debug */
 	   output wire [7:0] leds,
 	   output wire 	     en_boot,
@@ -240,6 +244,9 @@ module sun3_top(/* clock, reset */
 		  .cg4_cm_clk(cg4_cm_clk),
 		  .cg4_cm_raddr(cg4_cm_raddr),
 		  .cg4_cm_rdata(cg4_cm_rdata),
+`endif
+`ifdef SUN3_GX
+		  .gx_irq(gx_irq),
 `endif
 
 		  .leds(leds_n),
