@@ -981,6 +981,39 @@ registers, 91.5 BRAM tiles, 15 DSPs. V1 with the Wukong-Vintage board, the
 same plus `EXP=1` (`BOARD=v1s1`): WNS +0.513 ns, WHS +0.036 ns; 35,984
 LUTs, 91.5 BRAM tiles, 15 DSPs. Both meet 40 MHz.
 
+On the board (2026-12-19), the V1 with the Wukong-Vintage board, the build
+above loaded over JTAG (the flash keeps the cg4 build): PROM 3.0.1 boots
+SunOS 4.1.1 from the card, which attaches
+`cgsix0 at obmem 0xff000000 pri 4`, then `bwtwo0 at obmem 0xff000000 pri 4`
+and `bwtwo1 at obmem 0xff400000`, both "resolution 1600 x 1280":
+- The bw2 driver sizes itself from the P4 register's ID byte. That is now
+  the GX's FHC (0x60, size nibble 0 = 1600x1280); with the cg4 it was 0x41
+  (1152x900). The bw2 is not shown, so this is cosmetic.
+- `bwtwo1` is the GX's unused card offset 0x400000 (gx-spec 8.1:
+  "OVERLAY", unused; the cg4's overlay plane), which answers 0 as the
+  guide asks and as the engine's QEMU co-simulation does (an `empty_slot`).
+  Whether a real P4 GX answers there, so that a real 3/60 also shows a
+  `bwtwo1`, is not known.
+
+`tools/sunos/gxtest.c` (gcc 2.3.3 in `/usr/local/gcc-2.3.3/bin`; Sun's `cc`
+has no `volatile`) drives the GX through cgsix0's own mappings (FBC at mmap
+offset 0x70000000, VRAM at 0x70016000) and passes:
+- a fill, a BLIT and COLOR1/COLOR8 FONT writes, each read back from VRAM at
+  once, without waiting: the hold works on the real bus;
+- 20,000 fills of 240x50 in 0.70 s, about 343 Mpixel/s (423,234 issue
+  attempts refused as FULL and retried, the last fill's colour checked);
+  BLITs 31 Mpixel/s with an idle wait before each;
+- FBIOGTYPE: type 8 (`FBTYPE_SUNFAST_COLOR`), 1152 x 900, depth 8, cmsize
+  256; FBIOGETCMAP gives the PROM's map (0 white, the rest black), and
+  FBIOPUTCMAP returns after the driver's retrace interrupt: `vmstat -i`
+  counts cgsix0 0 -> 1.
+
+Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
+letter inside a character constant (`'x'<<8`), which only a traditional
+preprocessor substitutes. Under ANSI gcc every frame-buffer ioctl comes out
+wrong and the driver answers ENOTTY; `gxtest.c` spells the numbers out
+(or use `gcc -traditional`).
+
 With `GX=0` the PROM boot and `check`, beprobe (SSW 0111, 0141, 0125),
 rteprobe, nmiprobe, fpuprobe, `cg4scanout` (on the three-client
 `mig_arb`), `cg4regs`, `vint`, `scanout`, `fifobridge` and `cachedbridge`
