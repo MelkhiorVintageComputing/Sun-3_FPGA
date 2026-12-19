@@ -963,6 +963,17 @@ Tests:
   the engine's master from the same words; `+fb_dump` writes `gx.mem`, which
   `tools/gxshot.py` renders.
 
+In simulation, PROM 3.0.1 puts its console on the GX (`make -C sim xsim
+CPU=rd68021 GX=1 DEFINES=SUN3_FB_CONSOLE TIMEOUT_MS=6000 XSIMARGS=
+"-testplusarg fb_dump"`, then `tools/gxshot.py`; 3 h wall clock with other
+runs alongside). The screen shows "No Keyboard Found: Using RS232 Port A as
+input!", "Selftest Completed.", the logo and "Sun Workstation, Model
+Sun-3/60C/G.", "ROM Rev 3.0.1, 4MB memory installed", the memory test,
+"Boot: sd(0,0,0)", "Device not found" and the `>` with its block cursor,
+all drawn through the engine (23,078 beats read, 163,692 written; HCMISC
+0x48f, video on; command 0x40). ttya stays silent. Unlike the bw2 under
+3.0.1 (see Boot PROM), the text is there.
+
 V3, the reference configuration with `GX=1 FB_CONSOLE=1` (`CPU_DIV=25`, 40
 MHz, `EFFORT=1`, `ALLOW_PW=1`, PROM 3.0.1): WNS +0.127 ns, WHS +0.037 ns;
 36,013 LUTs (+13,400 over the same build with neither board), 18,544
