@@ -1011,7 +1011,11 @@ offset 0x70000000, VRAM at 0x70016000) and passes:
 After gxtest, the console was untouched (black on white: colour 0 white, 1
 black, through `gx_scanout`'s palette). `openwin` starts OpenWindows 2 on
 its blue background, and `/usr/openwin/demo/xsol` shows its green
-background and red and black suits (reported by the user).
+background and red and black suits (reported by the user). sundiag's
+`cg6test` (`/usr/diag/sundiag/cg6test p v`, standalone, OpenWindows not
+running: polygons, lines, fills, BLITs, the TEC's view matrix, DRAWSTATUS
+and TEC exception checks) passes, its test patterns looking right on the
+screen (reported by the user). The disk's `/usr/demo/XGL` has sources only.
 
 Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
 letter inside a character constant (`'x'<<8`), which only a traditional
