@@ -449,6 +449,12 @@ the RD68021, which is pinned at 1b57478 and built with `COPROCESSOR=1`:
     board: SunOS boots, and Dhrystone 7.2 s, FP program 29.8 s (gcc) and
     67.7 s (`cc`), Whetstone 70.7 s, `patwr` 5:00, RAM test clean: the
     same as 0195fd8 at 40 MHz.
+- RD68021 2af669b: a bus error on a posted write stacks the SR the write
+  was issued under (see `splitprobe`, below; it fixes the SunOS panic
+  under XGL). No port or file-list change. In simulation all pass:
+  splitprobe, the PROM boot and `check`, beprobe (SSW 0111, 0141, 0125),
+  rteprobe, nmiprobe (20 and 0), fpuprobe and `k2` after sccie. The V1
+  GX build (below) keeps its timing: WNS +0.513 ns, WHS +0.036 ns.
 
 ## Commands
 
@@ -696,13 +702,16 @@ then `l`/`v`, then `s 5`):
   still reboots.
   `splitprobe.bin`, the same way: a user `move.l` straddling two
   write-protected pages, each fault made writable and RTEd as a
-  copy-on-write handler does; each frame must stack a user SR. RD68021
-  8727c9c fails it: the second fault, taken during the RTE's rerun, stacks
-  the RTE's own SR (0x2700, supervisor). That is what panics SunOS 4.1.1
-  under XGL's demos (`xgl_logo`, `test_sphere`: "panic: Bus error",
-  stacked SR 0x2000 with a user PC, a PROTERR at a page boundary).
-  Reported upstream (`RD68021-fault-during-RTE-rerun-stacks-supervisor-SR.md`,
-  not committed).
+  copy-on-write handler does, followed by a `trap #0`; each frame must
+  stack a user SR. RD68021 8727c9c fails it: the second fault stacks a
+  supervisor SR (0x2700). That is what panics SunOS 4.1.1 under XGL's
+  demos (`xgl_logo`, `test_sphere`: "panic: Bus error", stacked SR 0x2000
+  with a user PC, a PROTERR at a page boundary). Reported upstream
+  (`RD68021-fault-during-RTE-rerun-stacks-supervisor-SR.md`, not
+  committed), which found the precise cause: the second half is a posted
+  write, the `trap #0` has already set S when it faults, and the frame
+  stacked the trap's SR. Fixed in 2af669b (a microword that writes SR now
+  waits for posted writes); `splitprobe PASS`.
   `nmiprobe.bin`, the same way: 20 of the monitor's level-7 clock ticks
   taken out of `STOP #$2000`, counting handler entries and entries finding
   the clock status clear; `nmiprobe PASS` is 20 and 0.
@@ -1028,6 +1037,13 @@ screen (reported by the user). The disk's `/usr/demo/XGL` has sources only.
 Also fine on the board: the hardware cursor under OpenWindows, text
 scrolling in a cmdtool, and the telnet session stayed up through
 `cg6test`'s drawing. Not tried on a board: the V3 build.
+
+Sun's XGL demos (`/usr/demoXGL/SRCS`: `xgl_logo`, `test_sphere`) at first
+panicked SunOS ("panic: Bus error", a user fault stacked with a supervisor
+SR): an RD68021 bug, not the GX's (`splitprobe` above). With RD68021
+2af669b, the same V1 build rebuilt and written to the SPI flash, both
+demos run, and so does Sun's old `aviator-1.2` (2026-12-20, reported by
+the user).
 
 Trap: SunOS 4's `<sys/ioccom.h>` builds ioctl numbers with the group
 letter inside a character constant (`'x'<<8`), which only a traditional
